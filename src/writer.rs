@@ -65,6 +65,10 @@ async fn write_issues(issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Re
                 message: db::excluded("message"),
                 method: db::excluded("method"),
                 origin: db::excluded("origin"),
+                // A resolved group that comes back is open again, and to be announced again.
+                resolved_at: db::raw!("null"),
+                resolved_by: db::raw!("null"),
+                notified_at: db::raw!("case when monitor_issues.resolved_at is null then monitor_issues.notified_at end"),
             },
         )
         .await?;

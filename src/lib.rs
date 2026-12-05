@@ -26,6 +26,7 @@
     clippy::must_use_candidate
 )]
 
+mod commands;
 mod histogram;
 mod hooks;
 mod masking;
@@ -73,7 +74,8 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 impl MonitorServiceProvider {
     /// The monitor with its defaults: a page is slow from 1 s, a query from 100 ms, a job from 5 s; `/up` and the
-    /// framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`) are left out.
+    /// framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`) are left out; measurements are kept for 14
+    /// days, the history of errors for 30.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -117,6 +119,21 @@ impl MonitorServiceProvider {
         self
     }
 
+    /// Keep the time buckets of pages and jobs and the slow queries for `age`; 14 days unless set.
+    #[must_use]
+    pub fn keep_measurements_for(mut self, age: impl Into<ExactDuration>) -> Self {
+        self.settings.keep_measurements = *age.into();
+        self
+    }
+
+    /// Keep the hourly counts of errors, and resolved error groups that didn't come back, for `age`; 30 days unless
+    /// set. Open groups stay until someone resolves them.
+    #[must_use]
+    pub fn keep_issue_history_for(mut self, age: impl Into<ExactDuration>) -> Self {
+        self.settings.keep_history = *age.into();
+        self
+    }
+
     /// Leave slow queries on `table` out.
     #[must_use]
     pub fn ignore_table(mut self, table: impl Into<String>) -> Self {
@@ -133,6 +150,11 @@ impl ServiceProvider for MonitorServiceProvider {
         };
         app.instance(monitor.clone());
         app.migrations().add(migrations());
+        app.discover(env!("CARGO_CRATE_NAME"));
+        app.schedule()
+            .command("monitor:prune")
+            .daily_at("03:17")
+            .on_one_runner();
 
         app.middleware().web(|web| {
             web.prepend(hooks::record_requests);

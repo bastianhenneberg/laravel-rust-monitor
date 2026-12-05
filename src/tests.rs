@@ -9,6 +9,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::Method;
 use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 
 use crate::recorder::{Place, Window};
 use crate::{Monitor, MonitorServiceProvider};
@@ -360,6 +361,205 @@ async fn a_tick_while_off_writes_nothing(app: Application) {
     let issues: u64 = db::table("monitor_issues").count().await.unwrap();
     let timings: u64 = db::table("monitor_timings").count().await.unwrap();
     assert_eq!((issues, timings), (0, 0));
+}
+
+#[laravel::test(app = create)]
+async fn a_resolved_group_that_comes_back_is_open_and_announced_again(app: Application) {
+    crate::activate().await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+    db::table("monitor_issues")
+        .update(db::values! { resolved_at: laravel::now().timestamp(), resolved_by: 7, notified_at: laravel::now().timestamp() })
+        .await
+        .unwrap();
+
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+
+    let (occurrences, resolved_at, resolved_by, notified_at): (i64, Option<Timestamp>, Option<i64>, Option<Timestamp>) =
+        db::table("monitor_issues")
+            .select(["occurrences", "resolved_at", "resolved_by", "notified_at"])
+            .first()
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(
+        (occurrences, resolved_at, resolved_by, notified_at),
+        (2, None, None, None)
+    );
+}
+
+#[laravel::test(app = create)]
+async fn an_open_group_that_was_announced_stays_announced(app: Application) {
+    crate::activate().await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+    let announced = laravel::now().timestamp();
+    db::table("monitor_issues")
+        .update(db::values! { notified_at: announced })
+        .await
+        .unwrap();
+
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+
+    let notified_at: Option<Timestamp> = db::table("monitor_issues")
+        .value("notified_at")
+        .await
+        .unwrap()
+        .flatten();
+    assert!(notified_at.is_some());
+}
+
+#[laravel::test(app = create)]
+async fn each_process_keeps_its_own_time_buckets(app: Application) {
+    crate::activate().await.unwrap();
+    app.get("/users/1").await.assert_ok();
+    app.tick("monitor").await.unwrap();
+    db::table("monitor_timings")
+        .insert_using(
+            [
+                "kind",
+                "name",
+                "bucket",
+                "instance",
+                "count",
+                "failures",
+                "slow",
+                "total_us",
+                "max_us",
+                "histogram",
+            ],
+            db::table("monitor_timings").select([
+                db::raw!("kind"),
+                db::raw!("name"),
+                db::raw!("bucket"),
+                db::raw!("gen_random_uuid()"),
+                db::raw!("5"),
+                db::raw!("failures"),
+                db::raw!("slow"),
+                db::raw!("total_us"),
+                db::raw!("max_us"),
+                db::raw!("histogram"),
+            ]),
+        )
+        .await
+        .unwrap();
+
+    app.get("/users/2").await.assert_ok();
+    app.tick("monitor").await.unwrap();
+
+    let mut counts: Vec<i64> = db::table("monitor_timings").pluck("count").await.unwrap();
+    counts.sort_unstable();
+    assert_eq!(counts, [2, 5]);
+}
+
+#[laravel::test(app = create)]
+async fn pruning_deletes_what_is_past_its_time_and_keeps_open_groups(app: Application) {
+    let now = Timestamp::from_second(laravel::now().timestamp().as_second()).unwrap();
+    let days_ago = |days: i64| {
+        now.checked_sub(laravel::time::SignedDuration::from_hours(days * 24))
+            .unwrap()
+    };
+    let timing = |bucket| {
+        db::values! {
+            kind: "request", name: "GET /", bucket: bucket, instance: laravel::str::uuid7(), count: 1, failures: 0, slow: 0,
+            total_us: 1, max_us: 1, histogram: "0:1",
+        }
+    };
+    db::table("monitor_timings")
+        .insert([timing(days_ago(15)), timing(days_ago(13))])
+        .await
+        .unwrap();
+    let issue = |fingerprint: &str, last_seen: Timestamp, resolved: Option<Timestamp>| {
+        db::values! {
+            kind: "request", fingerprint: fingerprint, exception_type: "E", message: "m", origin: "/", occurrences: 1,
+            first_seen_at: last_seen, last_seen_at: last_seen, resolved_at: resolved,
+        }
+    };
+    db::table("monitor_issues")
+        .insert([
+            issue(&"a".repeat(64), days_ago(31), Some(days_ago(31))),
+            issue(&"b".repeat(64), days_ago(31), None),
+            issue(&"c".repeat(64), days_ago(2), Some(days_ago(1))),
+        ])
+        .await
+        .unwrap();
+    let open: i64 = db::table("monitor_issues")
+        .filter(col("fingerprint").eq("b".repeat(64)))
+        .value("id")
+        .await
+        .unwrap()
+        .unwrap();
+    db::table("monitor_issue_counts")
+        .insert([
+            db::values! { issue_id: open, hour: days_ago(31), count: 1 },
+            db::values! { issue_id: open, hour: days_ago(29), count: 1 },
+        ])
+        .await
+        .unwrap();
+
+    app.command("monitor:prune").await.assert_successful();
+
+    let buckets: Vec<Timestamp> = db::table("monitor_timings").pluck("bucket").await.unwrap();
+    assert_eq!(buckets, [days_ago(13)]);
+    let mut groups: Vec<String> = db::table("monitor_issues").pluck("fingerprint").await.unwrap();
+    groups.sort();
+    assert_eq!(groups, ["b".repeat(64), "c".repeat(64)]);
+    let hours: Vec<Timestamp> = db::table("monitor_issue_counts").pluck("hour").await.unwrap();
+    assert_eq!(hours, [days_ago(29)]);
+}
+
+/// Inserts `rows` time buckets of `routes` routes, ten minutes apart from `days` days ago on, each with a histogram as
+/// a busy route has one.
+async fn fill_timings(rows: i64, routes: i64, days: i64) {
+    db::query!(
+        "insert into monitor_timings (kind, name, bucket, instance, count, failures, slow, total_us, max_us, histogram)
+         select 'request', 'GET /route/' || (n % {routes}), now() - ({days} * interval '1 day') + (n / {routes}) * interval '10 minutes',
+                gen_random_uuid(), 120, 1, 3, 9000000, 2400000,
+                '70:3,72:8,74:15,75:22,76:30,77:41,78:52,79:60,80:55,81:44,82:31,83:20,84:12,86:6,88:3,92:2,99:1,110:1,121:1'
+         from generate_series(1, {rows}) as n"
+    )
+    .statement()
+    .await
+    .unwrap();
+}
+
+#[laravel::test(app = create)]
+async fn pruning_is_scheduled(app: Application) {
+    app.command("schedule:list")
+        .await
+        .assert_successful()
+        .assert_output_contains("monitor:prune");
+}
+
+#[laravel::test(app = create)]
+async fn pruning_works_through_more_rows_than_one_batch(app: Application) {
+    fill_timings(2500, 1, 20).await;
+
+    app.command("monitor:prune").await.assert_successful();
+
+    // 20 days of ten-minute buckets reach 2500 × 10 min ≈ 17.4 days back to 2.6 days ago: those older than 14 days go.
+    let left: u64 = db::table("monitor_timings").count().await.unwrap();
+    let expected = (2500 - (6 * 24 * 6)) as u64;
+    assert!(left.abs_diff(expected) <= 1, "{left} left, about {expected} expected");
+}
+
+/// How big the time buckets get, in a release build: `cargo test --release --features laravel-rust/database-postgres
+/// -- --ignored --nocapture size`. 100 routes, a bucket every ten minutes, 14 days, two processes.
+#[laravel::test(app = create)]
+#[ignore = "a measurement, not a check"]
+#[expect(clippy::print_stdout, reason = "a measurement reports what it measured")]
+async fn size_of_two_weeks_of_measurements() {
+    fill_timings(100 * 6 * 24 * 14 * 2, 100, 14).await;
+
+    let (rows, size): (i64, String) =
+        db::query!("select count(*), pg_size_pretty(pg_total_relation_size('monitor_timings')) from monitor_timings")
+            .select_one_as()
+            .await
+            .unwrap()
+            .unwrap();
+    println!("{rows} rows in monitor_timings take {size} with their indexes");
 }
 
 /// What the monitor adds to a whole request through the application, in a release build: `cargo test --release

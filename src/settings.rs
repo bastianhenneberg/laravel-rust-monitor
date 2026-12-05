@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+const DAY: u64 = 24 * 60 * 60;
+
 /// The thresholds and exclusions the provider was built with.
 #[derive(Clone, Debug)]
 pub(crate) struct Settings {
@@ -11,6 +13,8 @@ pub(crate) struct Settings {
     pub(crate) slow_job: Duration,
     pub(crate) ignored_routes: Vec<String>,
     pub(crate) ignored_tables: Vec<String>,
+    pub(crate) keep_measurements: Duration,
+    pub(crate) keep_history: Duration,
 }
 
 impl Default for Settings {
@@ -24,6 +28,8 @@ impl Default for Settings {
             // The framework's own bookkeeping: polling the queue and reading the session are slow when the
             // database is busy, which the application's own queries show better.
             ignored_tables: ["jobs", "sessions", "cache", "cache_locks"].map(str::to_owned).to_vec(),
+            keep_measurements: Duration::from_secs(14 * DAY),
+            keep_history: Duration::from_secs(30 * DAY),
         }
     }
 }
