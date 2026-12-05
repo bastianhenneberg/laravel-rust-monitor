@@ -1,4 +1,23 @@
-//! Watches a Laravel for Rust application in production, from inside the application.
+//! Watches a Laravel for Rust application in production, from inside the application: errors of real users grouped
+//! by where they happen, slow pages with their percentiles, slow queries and failed jobs.
+//!
+//! Every request, query and job is counted in the process's memory; a tick writes the counts to the application's
+//! own database every few seconds, outside any request. What is kept is the shape of what happened, never its
+//! values: route patterns instead of paths, queries with placeholders, error messages with every value masked.
+//!
+//! ```ignore
+//! use laravel::prelude::*;
+//! use laravel_rust_monitor::MonitorServiceProvider;
+//!
+//! Application::configure().with_providers(|providers| {
+//!     providers.add(
+//!         MonitorServiceProvider::new()
+//!             .slow_requests_after(1.seconds())
+//!             .slow_route_after("/exports/*", 30.seconds())
+//!             .slow_queries_after(100.milliseconds()),
+//!     );
+//! });
+//! ```
 #![warn(
     missing_docs,
     missing_debug_implementations,
@@ -7,22 +26,151 @@
     clippy::must_use_candidate
 )]
 
+mod histogram;
+mod hooks;
+mod masking;
+mod recorder;
+mod settings;
 mod switch;
+#[cfg(test)]
+mod tests;
+mod writer;
 
+use std::sync::Arc;
+
+use laravel::container::{Container, Registrar};
+use laravel::db;
+use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
+use laravel::prelude::*;
+use laravel::queue::events::{JobFailed, JobProcessed};
+use laravel::schedule::events::ScheduledTaskFailed;
+use laravel::str::{self, Uuid};
+use laravel::time::ExactDuration;
 
 pub use switch::{activate, deactivate, is_active, recording};
 
-/// Adds the monitor to an application. Add it in the app's `with_providers`.
+use crate::recorder::Recorder;
+use crate::settings::Settings;
+
+/// How often each server process and queue worker writes what it counted.
+const WRITE_EVERY_SECONDS: i64 = 10;
+
+/// Adds the monitor to an application: its hooks, its tick and its switch. Add it in the app's `with_providers`.
 #[derive(Debug, Default)]
-pub struct MonitorServiceProvider;
+pub struct MonitorServiceProvider {
+    settings: Settings,
+}
+
+/// The service the hooks and the tick share: this process's recorder, and the id its time buckets are stored under.
+#[derive(Clone, Debug)]
+pub(crate) struct Monitor {
+    pub(crate) recorder: Arc<Recorder>,
+    pub(crate) instance: Uuid,
+}
+
+laravel::db::migrations!(fn migrations = "database/migrations");
 
 impl MonitorServiceProvider {
-    /// The monitor with its defaults.
+    /// The monitor with its defaults: a page is slow from 1 s, a query from 100 ms, a job from 5 s; `/up` and the
+    /// framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`) are left out.
     #[must_use]
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// Count a page as slow from `threshold` on.
+    #[must_use]
+    pub fn slow_requests_after(mut self, threshold: impl Into<ExactDuration>) -> Self {
+        self.settings.slow_request = *threshold.into();
+        self
+    }
+
+    /// Count the pages of `route` as slow only from `threshold` on, such as an export that is meant to take its
+    /// time. `route` is a pattern as the router writes it (`/exports/{export}`), or a prefix ending in `*`
+    /// (`/exports/*`); the first that matches wins.
+    #[must_use]
+    pub fn slow_route_after(mut self, route: impl Into<String>, threshold: impl Into<ExactDuration>) -> Self {
+        self.settings.slow_routes.push((route.into(), *threshold.into()));
+        self
+    }
+
+    /// Record a query as slow from `threshold` on; faster queries are not recorded at all.
+    #[must_use]
+    pub fn slow_queries_after(mut self, threshold: impl Into<ExactDuration>) -> Self {
+        self.settings.slow_query = *threshold.into();
+        self
+    }
+
+    /// Count a job as slow from `threshold` on.
+    #[must_use]
+    pub fn slow_jobs_after(mut self, threshold: impl Into<ExactDuration>) -> Self {
+        self.settings.slow_job = *threshold.into();
+        self
+    }
+
+    /// Leave the pages of `route` out, a pattern or a prefix ending in `*` as in
+    /// [`slow_route_after`](Self::slow_route_after). Errors on them are still counted.
+    #[must_use]
+    pub fn ignore_route(mut self, route: impl Into<String>) -> Self {
+        self.settings.ignored_routes.push(route.into());
+        self
+    }
+
+    /// Leave slow queries on `table` out.
+    #[must_use]
+    pub fn ignore_table(mut self, table: impl Into<String>) -> Self {
+        self.settings.ignored_tables.push(table.into());
+        self
     }
 }
 
-impl ServiceProvider for MonitorServiceProvider {}
+impl ServiceProvider for MonitorServiceProvider {
+    fn register(&self, app: &mut Registrar) {
+        let monitor = Monitor {
+            recorder: Arc::new(Recorder::new(self.settings.clone())),
+            instance: str::uuid7(),
+        };
+        app.instance(monitor.clone());
+        app.migrations().add(migrations());
+
+        app.middleware().web(|web| {
+            web.prepend(hooks::record_requests);
+        });
+        app.middleware().api(|api| {
+            api.prepend(hooks::record_requests);
+        });
+
+        let reporting = monitor.clone();
+        app.errors().report_all(move |error| hooks::report(&reporting, error));
+
+        let processed = monitor.clone();
+        app.events().listen(move |event: Event<JobProcessed>| {
+            hooks::job_processed(&processed, &event);
+            async {}
+        });
+        let failed = monitor.clone();
+        app.events().listen(move |event: Event<JobFailed>| {
+            hooks::job_failed(&failed, &event);
+            async {}
+        });
+        let task_failed = monitor;
+        app.events().listen(move |event: Event<ScheduledTaskFailed>| {
+            hooks::task_failed(&task_failed, &event);
+            async {}
+        });
+
+        app.ticks()
+            .every(WRITE_EVERY_SECONDS.seconds(), writer::tick)
+            .name("monitor")
+            .immediately()
+            .jitter(2.seconds())
+            .run_on_shutdown();
+    }
+
+    async fn boot(&self, app: &Container) -> laravel::Result<()> {
+        let monitor = app.resolve::<Monitor>().await?;
+        db::listen(move |query| hooks::query(&monitor, query));
+        Ok(())
+    }
+}

@@ -27,6 +27,12 @@ features = ["laravel-rust/database-postgres"]
 
 [dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
+# SHA-256 (RustCrypto, MIT/Apache-2.0), already in every application through the framework: an error group's
+# fingerprint must stay the same across processes, restarts and Rust versions, which std's hashers don't promise.
+sha2 = "0.11"
+# The framework runs on tokio (MIT) and brings it: a task-local value tells the error reporter which request it is
+# in. The framework's context can't, as it travels on into the jobs a request dispatches.
+tokio = "1"
 
 [dev-dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database", "database-postgres"] }

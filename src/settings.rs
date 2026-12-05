@@ -1,0 +1,94 @@
+//! When something counts as slow, and what the monitor leaves out.
+
+use std::time::Duration;
+
+/// The thresholds and exclusions the provider was built with.
+#[derive(Clone, Debug)]
+pub(crate) struct Settings {
+    pub(crate) slow_request: Duration,
+    pub(crate) slow_routes: Vec<(String, Duration)>,
+    pub(crate) slow_query: Duration,
+    pub(crate) slow_job: Duration,
+    pub(crate) ignored_routes: Vec<String>,
+    pub(crate) ignored_tables: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            slow_request: Duration::from_secs(1),
+            slow_routes: Vec::new(),
+            slow_query: Duration::from_millis(100),
+            slow_job: Duration::from_secs(5),
+            ignored_routes: vec!["/up".to_owned()],
+            // The framework's own bookkeeping: polling the queue and reading the session are slow when the
+            // database is busy, which the application's own queries show better.
+            ignored_tables: ["jobs", "sessions", "cache", "cache_locks"].map(str::to_owned).to_vec(),
+        }
+    }
+}
+
+impl Settings {
+    pub(crate) fn slow_request_threshold(&self, route: &str) -> Duration {
+        self.slow_routes
+            .iter()
+            .find(|(pattern, _)| matches(pattern, route))
+            .map_or(self.slow_request, |(_, threshold)| *threshold)
+    }
+
+    pub(crate) fn ignores_route(&self, route: &str) -> bool {
+        self.ignored_routes.iter().any(|pattern| matches(pattern, route))
+    }
+
+    /// Whether the query reads or writes one of the ignored tables, judged by its normalized text.
+    pub(crate) fn ignores_query(&self, sql: &str) -> bool {
+        let lowercase = sql.to_ascii_lowercase();
+        self.ignored_tables.iter().any(|table| {
+            ["from", "into", "update", "join"].iter().any(|keyword| {
+                lowercase.contains(&format!("{keyword} {table} "))
+                    || lowercase.ends_with(&format!("{keyword} {table}"))
+                    || lowercase.contains(&format!("{keyword} \"{table}\""))
+            })
+        })
+    }
+}
+
+/// A route pattern as the router names it (`/users/{user}`), or a prefix of one ending in `*` (`/exports/*`).
+fn matches(pattern: &str, route: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => route.starts_with(prefix),
+        None => pattern == route,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_route_takes_the_first_matching_threshold() {
+        let settings = Settings {
+            slow_routes: vec![("/exports/*".into(), Duration::from_secs(30))],
+            ..Settings::default()
+        };
+
+        assert_eq!(
+            settings.slow_request_threshold("/exports/{export}"),
+            Duration::from_secs(30)
+        );
+        assert_eq!(settings.slow_request_threshold("/users"), Duration::from_secs(1));
+        assert!(settings.ignores_route("/up"));
+        assert!(!settings.ignores_route("/upload"));
+    }
+
+    #[test]
+    fn queries_on_the_framework_tables_are_left_out() {
+        let settings = Settings::default();
+
+        assert!(settings.ignores_query("select * from jobs where queue = ? for update skip locked"));
+        assert!(settings.ignores_query("delete from \"sessions\" where id = ?"));
+        assert!(settings.ignores_query("insert into cache (key) values (?…)"));
+        assert!(!settings.ignores_query("select * from jobsites where id = ?"));
+        assert!(!settings.ignores_query("select * from users"));
+    }
+}
