@@ -531,33 +531,18 @@ async fn each_process_keeps_its_own_time_buckets(app: Application) {
     crate::activate().await.unwrap();
     app.get("/users/1").await.assert_ok();
     app.tick("monitor").await.unwrap();
+    // Another process wrote five requests to the same bucket.
+    let (kind, name, bucket, histogram): (String, String, Timestamp, String) = db::table("monitor_timings")
+        .select(["kind", "name", "bucket", "histogram"])
+        .first()
+        .await
+        .unwrap()
+        .unwrap();
     db::table("monitor_timings")
-        .insert_using(
-            [
-                "kind",
-                "name",
-                "bucket",
-                "instance",
-                "count",
-                "failures",
-                "slow",
-                "total_us",
-                "max_us",
-                "histogram",
-            ],
-            db::table("monitor_timings").select([
-                db::raw!("kind"),
-                db::raw!("name"),
-                db::raw!("bucket"),
-                db::raw!("gen_random_uuid()"),
-                db::raw!("5"),
-                db::raw!("failures"),
-                db::raw!("slow"),
-                db::raw!("total_us"),
-                db::raw!("max_us"),
-                db::raw!("histogram"),
-            ]),
-        )
+        .insert(db::values! {
+            kind: kind, name: name, bucket: bucket, instance: laravel::str::uuid7(), count: 5, failures: 0, slow: 0,
+            total_us: 5000, max_us: 1000, histogram: histogram,
+        })
         .await
         .unwrap();
 
@@ -730,16 +715,26 @@ async fn without_mail_new_errors_are_recorded_and_not_mailed(app: Application) {
 /// Inserts `rows` time buckets of `routes` routes, ten minutes apart from `days` days ago on, each with a histogram as
 /// a busy route has one.
 async fn fill_timings(rows: i64, routes: i64, processes: i64, days: i64) {
-    db::query!(
-        "insert into monitor_timings (kind, name, bucket, instance, count, failures, slow, total_us, max_us, histogram)
-         select 'request', 'GET /route/' || (n % {routes}), now() - ({days} * interval '1 day') + (n / ({routes} * {processes})) * interval '10 minutes',
-                gen_random_uuid(), 120, 1, 3, 9000000, 2400000,
-                '70:3,72:8,74:15,75:22,76:30,77:41,78:52,79:60,80:55,81:44,82:31,83:20,84:12,86:6,88:3,92:2,99:1,110:1,121:1'
-         from generate_series(1, {rows}) as n"
-    )
-    .statement()
-    .await
-    .unwrap();
+    let start = laravel::now().timestamp().as_second() - days * 24 * 3600;
+    let all: Vec<db::Values> = (1..=rows)
+        .map(|n| {
+            db::values! {
+                kind: "request",
+                name: format!("GET /route/{}", n % routes),
+                bucket: Timestamp::from_second(start + n / (routes * processes) * 600).unwrap(),
+                instance: laravel::str::uuid7(),
+                count: 120,
+                failures: 1,
+                slow: 3,
+                total_us: 9_000_000,
+                max_us: 2_400_000,
+                histogram: "70:3,72:8,74:15,75:22,76:30,77:41,78:52,79:60,80:55,81:44,82:31,83:20,84:12,86:6,88:3,92:2,99:1,110:1,121:1",
+            }
+        })
+        .collect();
+    for chunk in all.chunks(500) {
+        db::table("monitor_timings").insert(chunk.to_vec()).await.unwrap();
+    }
 }
 
 /// A stored time bucket of one process at `minute` past the hour `hours_ago`, whose requests took 10 and 30 ms.
@@ -846,6 +841,10 @@ async fn occurrences() -> Vec<i64> {
 
 #[laravel::test(app = create)]
 async fn a_failed_write_counts_nothing_twice(app: Application) {
+    // MySQL commits the test's own transaction on a schema change; PostgreSQL and SQLite show it.
+    if db::transaction(async |tx| Ok(tx.driver())).await.unwrap() == db::Driver::MySql {
+        return;
+    }
     crate::activate().await.unwrap();
     app.get("/fail").await.assert_server_error();
     app.get("/users/1").await.assert_ok();

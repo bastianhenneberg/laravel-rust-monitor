@@ -43,6 +43,8 @@ All notable changes to this crate are documented here. The format follows
 - URLs in messages keep their scheme, host and path shape and lose their query; file paths keep only their
   extension; a secret after its name and a lone `=` or `:` is masked, and so are long tokens without digits.
 - The mail on a group that came back says so from what is stored, not from what one process saw.
+- Works on PostgreSQL, MySQL and SQLite: the tests run on all three, MySQL as 8.4. MariaDB has its own SQL where it
+  differs, but no tests yet.
 
 ### Known limits
 
@@ -51,7 +53,6 @@ All notable changes to this crate are documented here. The format follows
   route yet.
 - The scheduler runs no ticks: it reads the switch before each task and writes after it, so a task's failure and its
   slow queries arrive right after the task.
-- Tested on PostgreSQL. The SQL is written for MySQL, MariaDB and SQLite as well, but their test suites don't run yet.
 - A group's mail goes out at most once: when queueing it fails, the group stays without one rather than getting two.
 - Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or 200 new error
   groups in one write, the rest are logged as a warning.

@@ -225,16 +225,16 @@ pub async fn jobs<U: MonitorViewer>(viewer: &U, filter: &ReportFilter) -> larave
 pub(crate) async fn slow_queries(since: Timestamp) -> laravel::Result<Vec<QuerySummary>> {
     let rows: Vec<(String, String, String, i64, i64, i64)> = db::table("monitor_queries")
         .select([
-            db::raw!("max(connection)"),
-            db::raw!("max(sql)"),
-            db::raw!("max(code_location)"),
-            db::raw!("sum(count)"),
-            db::raw!("sum(total_us)"),
-            db::raw!("max(max_us)"),
+            col("connection").max(),
+            col("sql").max(),
+            col("code_location").max(),
+            col("count").sum(),
+            col("total_us").sum(),
+            col("max_us").max(),
         ])
         .filter(col("bucket").ge(since))
         .group_by(["fingerprint"])
-        .order_by(db::raw!("sum(total_us)").desc())
+        .order_by(col("total_us").sum().desc())
         .limit(LIST_LENGTH as u64)
         .get()
         .await?;

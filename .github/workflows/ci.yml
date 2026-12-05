@@ -64,6 +64,40 @@ jobs:
             - name: Package
               run: cargo package --locked --features laravel-rust/database-postgres
 
+    # The SQL is meant for every database the framework supports: the tests run on MySQL and SQLite as well, PostgreSQL
+    # being the Rust job's.
+    databases:
+        name: Tests on ${{ matrix.database }}
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - database: MySQL 8.4
+                      url: mysql://root:root@127.0.0.1:3306/laravel
+                    - database: SQLite
+                      url: sqlite:///tmp/monitor.sqlite?mode=rwc
+        services:
+            mysql:
+                image: mysql:8.4
+                env:
+                    MYSQL_ROOT_PASSWORD: root
+                    MYSQL_DATABASE: laravel
+                ports: ['3306:3306']
+                options: --health-cmd "mysqladmin ping -h 127.0.0.1 -proot" --health-interval 5s --health-timeout 5s --health-retries 20
+        env:
+            DATABASE_URL: ${{ matrix.url }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust version
+              run: echo "RUST_VERSION=$(cat .github/rust-version)" >> "$GITHUB_ENV"
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+              with:
+                  toolchain: ${{ env.RUST_VERSION }}
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - name: Test
+              run: cargo test --all-features --locked
+
     # The crate without its optional features: the core alone, as an application without Inertia or MCP gets it.
     core:
         name: Core alone
