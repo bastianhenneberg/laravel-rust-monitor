@@ -7,19 +7,26 @@ use std::time::Duration;
 use laravel::db::{self, col, values};
 use laravel::time::Timestamp;
 
+use laravel::mail::Address;
+
 use crate::Monitor;
+use crate::alert;
 use crate::recorder::{Fingerprint, Occurrences, Place, Timing, Window};
 use crate::switch;
+use crate::viewer::MonitorViewer;
 
-/// Follows the stored switch, then writes the window and forgets what was written. A failed write keeps the window
-/// for the next tick.
-pub(crate) async fn tick() -> laravel::Result<()> {
+/// Follows the stored switch, writes the window and forgets what was written, then mails about new error groups. A
+/// failed write keeps the window for the next tick.
+pub(crate) async fn tick<U: MonitorViewer>() -> laravel::Result<()>
+where
+    for<'a> Address: From<&'a U>,
+{
     switch::follow_switch().await?;
     let monitor = laravel::resolve::<Monitor>().await?;
     let window = monitor.recorder.snapshot();
     write(&monitor, &window).await?;
     monitor.recorder.forget(&window);
-    Ok(())
+    alert::announce::<U>(&monitor, &window.issues).await
 }
 
 async fn write(monitor: &Monitor, window: &Window) -> laravel::Result<()> {

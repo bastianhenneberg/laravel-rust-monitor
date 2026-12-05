@@ -15,6 +15,7 @@ pub(crate) struct Settings {
     pub(crate) ignored_tables: Vec<String>,
     pub(crate) keep_measurements: Duration,
     pub(crate) keep_history: Duration,
+    pub(crate) mail: bool,
 }
 
 impl Default for Settings {
@@ -30,6 +31,7 @@ impl Default for Settings {
             ignored_tables: ["jobs", "sessions", "cache", "cache_locks"].map(str::to_owned).to_vec(),
             keep_measurements: Duration::from_secs(14 * DAY),
             keep_history: Duration::from_secs(30 * DAY),
+            mail: true,
         }
     }
 }

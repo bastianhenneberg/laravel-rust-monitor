@@ -11,7 +11,7 @@
 //!
 //! Application::configure().with_providers(|providers| {
 //!     providers.add(
-//!         MonitorServiceProvider::new()
+//!         MonitorServiceProvider::<User>::new()
 //!             .slow_requests_after(1.seconds())
 //!             .slow_route_after("/exports/*", 30.seconds())
 //!             .slow_queries_after(100.milliseconds()),
@@ -26,6 +26,7 @@
     clippy::must_use_candidate
 )]
 
+mod alert;
 mod commands;
 mod histogram;
 mod hooks;
@@ -35,21 +36,26 @@ mod settings;
 mod switch;
 #[cfg(test)]
 mod tests;
+mod viewer;
 mod writer;
 
-use std::sync::Arc;
+use std::marker::PhantomData;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use laravel::container::{Container, Registrar};
 use laravel::db;
 use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
+use laravel::mail::Address;
 use laravel::prelude::*;
 use laravel::queue::events::{JobFailed, JobProcessed};
 use laravel::schedule::events::ScheduledTaskFailed;
 use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
+pub use alert::MailText;
 pub use switch::{activate, deactivate, is_active, recording};
+pub use viewer::MonitorViewer;
 
 use crate::recorder::Recorder;
 use crate::settings::Settings;
@@ -57,22 +63,48 @@ use crate::settings::Settings;
 /// How often each server process and queue worker writes what it counted.
 const WRITE_EVERY_SECONDS: i64 = 10;
 
-/// Adds the monitor to an application: its hooks, its tick and its switch. Add it in the app's `with_providers`.
-#[derive(Debug, Default)]
-pub struct MonitorServiceProvider {
+/// Adds the monitor to an application: its hooks, its tick and its switch. Add it in the app's `with_providers`, for
+/// the application's user type `U`.
+pub struct MonitorServiceProvider<U> {
     settings: Settings,
+    viewer: PhantomData<fn() -> U>,
 }
 
-/// The service the hooks and the tick share: this process's recorder, and the id its time buckets are stored under.
+/// The service the hooks and the tick share: this process's recorder, the id its time buckets are stored under, and
+/// the hour it held mails back in, if any.
 #[derive(Clone, Debug)]
 pub(crate) struct Monitor {
     pub(crate) recorder: Arc<Recorder>,
     pub(crate) instance: Uuid,
+    held: Arc<Mutex<Option<i64>>>,
+}
+
+impl Monitor {
+    pub(crate) fn held_since(&self) -> MutexGuard<'_, Option<i64>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
-impl MonitorServiceProvider {
+impl<U> Default for MonitorServiceProvider<U> {
+    fn default() -> Self {
+        Self {
+            settings: Settings::default(),
+            viewer: PhantomData,
+        }
+    }
+}
+
+impl<U> std::fmt::Debug for MonitorServiceProvider<U> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MonitorServiceProvider")
+            .field("settings", &self.settings)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<U> MonitorServiceProvider<U> {
     /// The monitor with its defaults: a page is slow from 1 s, a query from 100 ms, a job from 5 s; `/up` and the
     /// framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`) are left out; measurements are kept for 14
     /// days, the history of errors for 30.
@@ -134,6 +166,13 @@ impl MonitorServiceProvider {
         self
     }
 
+    /// Send no mail on new errors; they are still recorded and shown.
+    #[must_use]
+    pub fn without_mail(mut self) -> Self {
+        self.settings.mail = false;
+        self
+    }
+
     /// Leave slow queries on `table` out.
     #[must_use]
     pub fn ignore_table(mut self, table: impl Into<String>) -> Self {
@@ -142,11 +181,15 @@ impl MonitorServiceProvider {
     }
 }
 
-impl ServiceProvider for MonitorServiceProvider {
+impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U>
+where
+    for<'a> Address: From<&'a U>,
+{
     fn register(&self, app: &mut Registrar) {
         let monitor = Monitor {
             recorder: Arc::new(Recorder::new(self.settings.clone())),
             instance: str::uuid7(),
+            held: Arc::default(),
         };
         app.instance(monitor.clone());
         app.migrations().add(migrations());
@@ -183,7 +226,7 @@ impl ServiceProvider for MonitorServiceProvider {
         });
 
         app.ticks()
-            .every(WRITE_EVERY_SECONDS.seconds(), writer::tick)
+            .every(WRITE_EVERY_SECONDS.seconds(), writer::tick::<U>)
             .name("monitor")
             .immediately()
             .jitter(2.seconds())

@@ -7,25 +7,32 @@ use std::time::Duration;
 use laravel::db::{self, col};
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::Method;
+use laravel::mail::{self, Address};
 use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
+use crate::alert::IssueMail;
 use crate::recorder::{Place, Window};
-use crate::{Monitor, MonitorServiceProvider};
+use crate::{MailText, Monitor, MonitorServiceProvider, MonitorViewer};
 
 laravel::db::migrations!(fn test_migrations = "tests/migrations");
 
 fn configure() -> ApplicationBuilder {
+    configure_with(|monitor| monitor)
+}
+
+/// The test application, with its monitor changed by `adjust`.
+fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServiceProvider<Admin>) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(test_migrations())
-        .with_providers(|providers| {
-            providers.add(
-                MonitorServiceProvider::new()
+        .with_providers(move |providers| {
+            providers.add(adjust(
+                MonitorServiceProvider::<Admin>::new()
                     .slow_queries_after(Duration::ZERO)
                     .ignore_route("/health/*"),
-            );
+            ));
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
@@ -33,6 +40,27 @@ fn configure() -> ApplicationBuilder {
                 route.get("/health/ping", async || "pong");
                 route.get("/up", async || "up");
                 route.get("/fail", fail);
+                route.get("/broken-1", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("broken").into())
+                });
+                route.get("/broken-2", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("broken").into())
+                });
+                route.get("/broken-3", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("broken").into())
+                });
+                route.get("/broken-4", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("broken").into())
+                });
+                route.get("/broken-5", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("broken").into())
+                });
+                route.get("/broken-6", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("broken").into())
+                });
+                route.get("/broken-7", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("broken").into())
+                });
                 route.get("/panic", async || -> &'static str {
                     panic!("the disk is full for anna@example.com")
                 });
@@ -58,6 +86,57 @@ fn configure() -> ApplicationBuilder {
 
 async fn nightly_import() -> laravel::Result<()> {
     Err(std::io::Error::other("file 2026-12-05.csv is missing").into())
+}
+
+/// Pages that fail, each its own error group: a group is one place in the code, whichever route reaches it.
+const BROKEN_PAGES: [&str; 7] = [
+    "/broken-1",
+    "/broken-2",
+    "/broken-3",
+    "/broken-4",
+    "/broken-5",
+    "/broken-6",
+    "/broken-7",
+];
+
+/// The people the test application mails: one reads German, one English.
+struct Admin {
+    email: &'static str,
+    german: bool,
+}
+
+impl From<&Admin> for Address {
+    fn from(admin: &Admin) -> Self {
+        Address::new(admin.email)
+    }
+}
+
+impl MonitorViewer for Admin {
+    fn monitor_recipients() -> impl Future<Output = laravel::Result<Vec<Self>>> + Send {
+        std::future::ready(Ok(vec![
+            Admin {
+                email: "anna@example.com",
+                german: true,
+            },
+            Admin {
+                email: "ben@example.com",
+                german: false,
+            },
+        ]))
+    }
+
+    fn translate(&self, text: MailText) -> String {
+        if !self.german {
+            return text.english();
+        }
+        match text {
+            MailText::NewIssue { origin } => format!("Neuer Fehler in {origin}"),
+            MailText::IssueBack { origin } => format!("Fehler wieder da in {origin}"),
+            MailText::MoreIssues { count } => format!("{count} weitere neue Fehler"),
+            MailText::Open => "Im Monitor öffnen".to_owned(),
+            other => other.english(),
+        }
+    }
 }
 
 fn create() -> Application {
@@ -336,7 +415,11 @@ async fn slow_queries_are_written_with_their_shape(app: Application) {
 
 #[laravel::test(app = create)]
 async fn a_tick_costs_a_handful_of_queries_whatever_it_writes(app: Application) {
+    let _mails = mail::fake();
     crate::activate().await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.get("/panic").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
     for user in 0..20 {
         app.get(format!("/users/{user}")).await.assert_ok();
         app.get("/api/ping").await.assert_ok();
@@ -348,9 +431,9 @@ async fn a_tick_costs_a_handful_of_queries_whatever_it_writes(app: Application) 
 
     app.tick("monitor").await.unwrap();
 
-    // The groups, their ids, their hourly counts, the time buckets and the slow queries; the switch comes from the
-    // cache.
-    assert_eq!(queries.load(Ordering::SeqCst), 5);
+    // The groups, their ids, their hourly counts, the time buckets, the slow queries, and which groups are still to
+    // be announced; the switch comes from the cache. Announcing a new group costs a few more, once.
+    assert_eq!(queries.load(Ordering::SeqCst), 6);
 }
 
 #[laravel::test(app = create)]
@@ -365,11 +448,13 @@ async fn a_tick_while_off_writes_nothing(app: Application) {
 
 #[laravel::test(app = create)]
 async fn a_resolved_group_that_comes_back_is_open_and_announced_again(app: Application) {
+    let _mails = mail::fake();
     crate::activate().await.unwrap();
     app.get("/fail").await.assert_server_error();
     app.tick("monitor").await.unwrap();
+    let resolved = laravel::now().timestamp();
     db::table("monitor_issues")
-        .update(db::values! { resolved_at: laravel::now().timestamp(), resolved_by: 7, notified_at: laravel::now().timestamp() })
+        .update(db::values! { resolved_at: resolved, resolved_by: 7, notified_at: resolved })
         .await
         .unwrap();
 
@@ -383,9 +468,10 @@ async fn a_resolved_group_that_comes_back_is_open_and_announced_again(app: Appli
             .await
             .unwrap()
             .unwrap();
-    assert_eq!(
-        (occurrences, resolved_at, resolved_by, notified_at),
-        (2, None, None, None)
+    assert_eq!((occurrences, resolved_at, resolved_by), (2, None, None));
+    assert!(
+        notified_at.is_some_and(|announced| announced > resolved),
+        "{notified_at:?}"
     );
 }
 
@@ -508,6 +594,106 @@ async fn pruning_deletes_what_is_past_its_time_and_keeps_open_groups(app: Applic
     assert_eq!(groups, ["b".repeat(64), "c".repeat(64)]);
     let hours: Vec<Timestamp> = db::table("monitor_issue_counts").pluck("hour").await.unwrap();
     assert_eq!(hours, [days_ago(29)]);
+}
+
+#[laravel::test(app = create)]
+async fn a_new_error_is_mailed_once_to_each_recipient_in_their_language(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+
+    mails.assert_queued_times::<IssueMail>(2);
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        mail.has_to("anna@example.com") && mail.subject() == "Neuer Fehler in GET /fail"
+    });
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        let text = mail.text().unwrap_or_default();
+        mail.has_to("ben@example.com")
+            && mail.subject() == "New error in GET /fail"
+            && text.contains("io::error::Error")
+            && text.contains("Where: GET /fail")
+            && text.contains("In the code: src/tests.rs:")
+            && text.contains("/monitor/issues/")
+            && !text.contains("invoice")
+    });
+}
+
+#[laravel::test(app = create)]
+async fn a_resolved_error_that_comes_back_is_mailed_again(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+    db::table("monitor_issues")
+        .update(db::values! { resolved_at: laravel::now().timestamp() })
+        .await
+        .unwrap();
+
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+
+    mails.assert_queued_times::<IssueMail>(4);
+    mails.assert_queued_where::<IssueMail>(|mail| mail.subject() == "Error back in GET /fail");
+}
+
+#[laravel::test(app = create)]
+async fn only_one_process_announces_a_group(app: Application) {
+    crate::activate().await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+    db::table("monitor_issues")
+        .update(db::values! { notified_at: None::<Timestamp> })
+        .await
+        .unwrap();
+    let issue: i64 = db::table("monitor_issues").value("id").await.unwrap().unwrap();
+
+    assert!(crate::alert::claim(issue).await.unwrap());
+    assert!(!crate::alert::claim(issue).await.unwrap());
+}
+
+#[laravel::test(app = create)]
+async fn more_than_five_new_errors_an_hour_come_as_one_mail_after_the_hour(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    for page in BROKEN_PAGES {
+        app.get(page).await.assert_server_error();
+    }
+    app.tick("monitor").await.unwrap();
+    mails.assert_queued_times::<IssueMail>(5 * 2);
+
+    app.travel(1.hour());
+    app.tick("monitor").await.unwrap();
+    app.tick("monitor").await.unwrap();
+
+    mails.assert_queued_times::<IssueMail>(5 * 2 + 2);
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        mail.has_to("anna@example.com") && mail.subject() == "2 weitere neue Fehler"
+    });
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        mail.has_to("ben@example.com")
+            && mail.subject() == "2 more new errors"
+            && mail.text().is_some_and(|text| text.contains("/monitor"))
+    });
+}
+
+fn create_without_mail() -> Application {
+    configure_with(MonitorServiceProvider::without_mail).create()
+}
+
+#[laravel::test(app = create_without_mail)]
+async fn without_mail_new_errors_are_recorded_and_not_mailed(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+
+    app.get("/fail").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+
+    mails.assert_nothing_sent();
+    let issues: u64 = db::table("monitor_issues").count().await.unwrap();
+    assert_eq!(issues, 1);
 }
 
 /// Inserts `rows` time buckets of `routes` routes, ten minutes apart from `days` days ago on, each with a histogram as

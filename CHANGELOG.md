@@ -17,8 +17,14 @@ All notable changes to this crate are documented here. The format follows
 - A resolved error group that comes back is open again and marked to be announced again.
 - `monitor:prune`, scheduled daily on one server: deletes measurements after 14 days, hourly error counts and
   resolved groups not seen again after 30 days, in batches.
+- A mail on a new error group, and on one that comes back after it was resolved, to the people
+  `MonitorViewer::monitor_recipients` names, in their language through `MonitorViewer::translate` and the keys of
+  `MailText`. Sent from the tick, never from a request, once per group however many processes saw it, at most five an
+  hour; what goes over that comes as one mail after the hour. Plain text with `Auto-Submitted: auto-generated`
+  (RFC 3834), naming the error's type, where it happened and the place in the code, never its message.
+- `MonitorServiceProvider` is generic over the application's user type, which implements `MonitorViewer`.
 - `MonitorServiceProvider` settings: `slow_requests_after`, `slow_route_after`, `slow_queries_after`,
-  `slow_jobs_after`, `ignore_route`, `ignore_table`, `keep_measurements_for` and `keep_issue_history_for`.
+  `slow_jobs_after`, `ignore_route`, `ignore_table`, `keep_measurements_for`, `keep_issue_history_for` and `without_mail`.
 
 ### Known limits
 
