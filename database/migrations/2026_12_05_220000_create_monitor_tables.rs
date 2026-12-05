@@ -17,6 +17,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
             table.timestamp("resolved_at").nullable();
             table.foreign_id("resolved_by").nullable();
             table.timestamp("notified_at").nullable();
+            table.timestamp("returned_at").nullable();
             // The list: open ones, the latest first.
             table.index(["resolved_at", "last_seen_at"]);
             table.check(

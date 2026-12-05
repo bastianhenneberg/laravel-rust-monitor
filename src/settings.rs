@@ -56,6 +56,7 @@ impl Settings {
                 lowercase.contains(&format!("{keyword} {table} "))
                     || lowercase.ends_with(&format!("{keyword} {table}"))
                     || lowercase.contains(&format!("{keyword} \"{table}\""))
+                    || lowercase.contains(&format!("{keyword} `{table}`"))
             })
         })
     }
@@ -96,6 +97,7 @@ mod tests {
         assert!(settings.ignores_query("select * from jobs where queue = ? for update skip locked"));
         assert!(settings.ignores_query("delete from \"sessions\" where id = ?"));
         assert!(settings.ignores_query("insert into cache (key) values (?…)"));
+        assert!(settings.ignores_query("update `cache_locks` set owner = ?"));
         assert!(!settings.ignores_query("select * from jobsites where id = ?"));
         assert!(!settings.ignores_query("select * from users"));
     }

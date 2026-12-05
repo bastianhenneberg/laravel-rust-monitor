@@ -9,6 +9,7 @@ use laravel::db::{self, FromRow, col, values};
 use laravel::mail::{self, Mailable, Message};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
+use laravel::time::Timestamp;
 
 use crate::Monitor;
 use crate::http;
@@ -17,6 +18,8 @@ use crate::viewer::MonitorViewer;
 
 /// How many mails on single errors go out in an hour; the rest wait for the mail after the hour.
 const MAILS_AN_HOUR: u32 = 5;
+/// How many hours the count of held groups stays in the cache, for a process to send it.
+const HELD_FOR: i64 = 3;
 
 /// A text of the monitor's mails, by a key to translate it under and its English. A placeholder `:name` in a
 /// translation takes the value of the same name from [`replacements`](Self::replacements).
@@ -121,12 +124,11 @@ impl MailText {
 #[derive(Debug, FromRow)]
 struct Due {
     id: i64,
-    fingerprint: String,
     exception_type: String,
     code_location: Option<String>,
     method: Option<String>,
     origin: String,
-    occurrences: i64,
+    returned_at: Option<Timestamp>,
 }
 
 impl Due {
@@ -163,16 +165,13 @@ pub(crate) async fn announce<U: MonitorViewer>(
     written: &HashMap<Fingerprint, Occurrences>,
 ) -> laravel::Result<()> {
     if monitor.recorder.settings().mail {
-        announce_groups::<U>(monitor, written).await?;
+        announce_groups::<U>(written).await?;
         send_digest::<U>(monitor).await?;
     }
     Ok(())
 }
 
-async fn announce_groups<U: MonitorViewer>(
-    monitor: &Monitor,
-    written: &HashMap<Fingerprint, Occurrences>,
-) -> laravel::Result<()> {
+async fn announce_groups<U: MonitorViewer>(written: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
     if written.is_empty() {
         return Ok(());
     }
@@ -180,12 +179,11 @@ async fn announce_groups<U: MonitorViewer>(
     let due: Vec<Due> = db::table("monitor_issues")
         .select([
             "id",
-            "fingerprint",
             "exception_type",
             "code_location",
             "method",
             "origin",
-            "occurrences",
+            "returned_at",
         ])
         .filter(col("fingerprint").is_in(fingerprints) & col("notified_at").is_null())
         .get()
@@ -194,10 +192,6 @@ async fn announce_groups<U: MonitorViewer>(
         return Ok(());
     }
     let recipients = U::monitor_recipients().await?;
-    let seen_in_window: HashMap<String, u64> = written
-        .iter()
-        .map(|(fingerprint, issue)| (fingerprint.to_hex(), issue.count))
-        .collect();
     for issue in due {
         if !claim(issue.id).await? || recipients.is_empty() {
             continue;
@@ -206,20 +200,19 @@ async fn announce_groups<U: MonitorViewer>(
             .await?
             .is_err()
         {
-            hold_for_digest(monitor).await?;
+            hold_for_digest().await?;
             continue;
         }
-        let seen_now = seen_in_window.get(&issue.fingerprint).copied().unwrap_or_default();
-        let back = u64::try_from(issue.occurrences).is_ok_and(|seen| seen > seen_now);
         for recipient in &recipients {
-            let mail = recipient.speaking(async { issue_mail(recipient, &issue, back) }).await;
+            let mail = recipient.with_locale(async { issue_mail(recipient, &issue) }).await;
             mail::to(recipient.mail_address()).queue(mail).await?;
         }
     }
     Ok(())
 }
 
-/// Whether this process announces the group: the one whose update marks it wins, however many processes saw it.
+/// Whether this process announces the group: the one whose update marks it wins, however many processes saw it. At
+/// most once: when queueing the mail fails after, the group stays without one rather than getting two.
 pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
     let marked = db::table("monitor_issues")
         .filter(col("id").eq(issue) & col("notified_at").is_null())
@@ -228,9 +221,9 @@ pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
     Ok(marked == 1)
 }
 
-fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due, back: bool) -> IssueMail {
+fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due) -> IssueMail {
     let origin = issue.origin();
-    let subject = recipient.translate(if back {
+    let subject = recipient.translate(if issue.returned_at.is_some() {
         MailText::IssueBack { origin: origin.clone() }
     } else {
         MailText::NewIssue { origin: origin.clone() }
@@ -250,36 +243,37 @@ fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due, back: bool) -> Issue
     IssueMail { subject, body }
 }
 
-/// Counts a group that went over the hour's mails, under the hour, for the mail after it.
-async fn hold_for_digest(monitor: &Monitor) -> laravel::Result<()> {
-    let hour = current_hour();
-    cache::increment_or_add(&format!("monitor:held:{hour}"), 1, 2.hours()).await?;
-    *monitor.held_since() = Some(hour);
+/// Counts a group that went over the hour's mails, under the hour, for the mail after it. The count lives in the cache,
+/// so that any process sends it, even when the one that held it back has restarted since.
+async fn hold_for_digest() -> laravel::Result<()> {
+    cache::increment_or_add(&format!("monitor:held:{}", current_hour()), 1, HELD_FOR.hours()).await?;
     Ok(())
 }
 
-/// Once an hour with held groups is over, one process sends what all processes held in it.
+/// Once an hour, each process looks at the hours before that are still in the cache: for each that held groups back,
+/// one process sends what all processes held in it.
 async fn send_digest<U: MonitorViewer>(monitor: &Monitor) -> laravel::Result<()> {
-    let hour = {
-        let mut held = monitor.held_since();
-        match *held {
-            Some(hour) if hour < current_hour() => {
-                *held = None;
-                hour
-            }
-            _ => return Ok(()),
-        }
-    };
-    if !cache::add(&format!("monitor:digest:{hour}"), true, 2.hours()).await? {
+    let now = current_hour();
+    if !monitor.first_look_in(now) {
         return Ok(());
     }
-    let Some(count) = cache::pull::<i64>(&format!("monitor:held:{hour}")).await? else {
-        return Ok(());
-    };
-    let count = u64::try_from(count).unwrap_or_default();
+    for hour in now - HELD_FOR + 1..now {
+        let Some(count) = cache::get::<i64>(&format!("monitor:held:{hour}")).await? else {
+            continue;
+        };
+        if !cache::add(&format!("monitor:digest:{hour}"), true, HELD_FOR.hours()).await? {
+            continue;
+        }
+        cache::forget(&format!("monitor:held:{hour}")).await?;
+        mail_digest::<U>(u64::try_from(count).unwrap_or_default()).await?;
+    }
+    Ok(())
+}
+
+async fn mail_digest<U: MonitorViewer>(count: u64) -> laravel::Result<()> {
     for recipient in &U::monitor_recipients().await? {
         let mail = recipient
-            .speaking(async {
+            .with_locale(async {
                 let mut body = format!("{}\n", recipient.translate(MailText::Explained));
                 if let Ok(link) = route!(http::issues::<U>) {
                     let _ = write!(body, "\n{}: {link}\n", recipient.translate(MailText::Open));

@@ -1,5 +1,6 @@
 //! The hooks inside a running application: what a request, a failure, a query and a job leave in the recorder.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -350,19 +351,20 @@ async fn jobs_are_timed_and_a_failed_one_is_grouped_by_its_name() {
 #[laravel::test(app = create)]
 async fn a_failed_scheduled_task_is_grouped_by_its_name(app: Application) {
     crate::activate().await.unwrap();
+    // As in a scheduler process, which starts with the recorder off and runs no ticks.
+    app.resolve::<Monitor>().await.recorder.switch(false);
 
     app.command("schedule:run").await;
 
-    let window = recorded(&app).await;
-    assert_eq!(window.issues.len(), 1, "{:?}", window.issues);
-    let issue = window.issues.values().next().unwrap();
-    assert_eq!(
-        issue.place,
-        Place::Task {
-            name: "nightly-import".into()
-        }
-    );
-    assert_eq!(issue.message, "file ?-?-?.csv is missing");
+    let (kind, origin, message): (String, String, String) = db::table("monitor_issues")
+        .select(["kind", "origin", "message"])
+        .first()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((kind.as_str(), origin.as_str()), ("task", "nightly-import"));
+    assert_eq!(message, "file ?-?-?.csv is missing");
+    assert!(recorded(&app).await.issues.is_empty(), "written right after the task");
 }
 
 fn counting_queries() -> Arc<AtomicUsize> {
@@ -457,9 +459,10 @@ async fn a_tick_costs_a_handful_of_queries_whatever_it_writes(app: Application) 
 
     app.tick("monitor").await.unwrap();
 
-    // The groups, their ids, their hourly counts, the time buckets, the slow queries, and which groups are still to
-    // be announced; the switch comes from the cache. Announcing a new group costs a few more, once.
-    assert_eq!(queries.load(Ordering::SeqCst), 6);
+    // One transaction around the groups, their ids, their hourly counts, the time buckets and the slow queries, then
+    // which groups are still to be announced. The switch comes from the feature store, here in memory; with the
+    // database store it costs one more. Announcing a new group costs a few more, once.
+    assert_eq!(queries.load(Ordering::SeqCst), 8);
 }
 
 #[laravel::test(app = create)]
@@ -824,6 +827,174 @@ async fn compacting_is_scheduled_hourly(app: Application) {
         .assert_output_contains("monitor:compact");
 }
 
+/// Another process of the same application, with a recorder of its own.
+fn second_process() -> Monitor {
+    let recorder = crate::recorder::Recorder::new(crate::settings::Settings::default());
+    recorder.switch(true);
+    Monitor {
+        recorder: Arc::new(recorder),
+        instance: laravel::str::uuid7(),
+        started: Instant::now(),
+        writing: Arc::default(),
+        digest_checked: Arc::default(),
+    }
+}
+
+async fn occurrences() -> Vec<i64> {
+    db::table("monitor_issues").pluck("occurrences").await.unwrap()
+}
+
+#[laravel::test(app = create)]
+async fn a_failed_write_counts_nothing_twice(app: Application) {
+    crate::activate().await.unwrap();
+    app.get("/fail").await.assert_server_error();
+    app.get("/users/1").await.assert_ok();
+
+    db::query!("alter table monitor_timings rename to monitor_timings_away")
+        .statement()
+        .await
+        .unwrap();
+    assert!(app.tick("monitor").await.is_err());
+    db::query!("alter table monitor_timings_away rename to monitor_timings")
+        .statement()
+        .await
+        .unwrap();
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(occurrences().await, [1]);
+}
+
+#[laravel::test(app = create)]
+async fn names_longer_than_their_columns_are_written_cut(app: Application) {
+    crate::activate().await.unwrap();
+    let monitor = app.resolve::<Monitor>().await;
+    let long = format!("/{}", "a".repeat(300));
+    let error = laravel::Error::from(std::io::Error::other("x"));
+    monitor.recorder.record_request(
+        &Method::GET,
+        &long,
+        500,
+        Duration::from_millis(1),
+        laravel::now().timestamp(),
+    );
+    let place = Place::Request {
+        method: "GET".into(),
+        route: long,
+    };
+    monitor.recorder.record_error(&error, place, laravel::now().timestamp());
+
+    app.tick("monitor").await.unwrap();
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(occurrences().await, [1]);
+    let timings: u64 = db::table("monitor_timings").count().await.unwrap();
+    assert_eq!(timings, 1);
+}
+
+#[laravel::test(app = create)]
+async fn last_seen_never_goes_back(app: Application) {
+    crate::activate().await.unwrap();
+    let monitor = app.resolve::<Monitor>().await;
+    let error = laravel::Error::from(std::io::Error::other("x"));
+    let now = laravel::now().timestamp().as_second();
+    let (later, earlier) = (
+        Timestamp::from_second(now).unwrap(),
+        Timestamp::from_second(now - 3600).unwrap(),
+    );
+
+    monitor
+        .recorder
+        .record_error(&error, Place::Task { name: "t".into() }, later);
+    app.tick("monitor").await.unwrap();
+    // A process whose window is older writes after.
+    monitor
+        .recorder
+        .record_error(&error, Place::Task { name: "t".into() }, earlier);
+    app.tick("monitor").await.unwrap();
+
+    let last: Timestamp = db::table("monitor_issues")
+        .value("last_seen_at")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(last, later);
+}
+
+#[laravel::test(app = create)]
+async fn a_new_group_two_processes_write_is_announced_as_new(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    let (first, second) = (app.resolve::<Monitor>().await, second_process());
+    let error = laravel::Error::from(std::io::Error::other("x"));
+    for monitor in [&first, &second] {
+        monitor
+            .recorder
+            .record_error(&error, Place::Task { name: "sync".into() }, laravel::now().timestamp());
+    }
+
+    // The second writes before the first announces.
+    let written_first = crate::writer::write(&first).await.unwrap();
+    let written_second = crate::writer::write(&second).await.unwrap();
+    crate::alert::announce::<Admin>(&first, &written_first.issues)
+        .await
+        .unwrap();
+    crate::alert::announce::<Admin>(&second, &written_second.issues)
+        .await
+        .unwrap();
+
+    mails.assert_queued_times::<IssueMail>(2);
+    mails.assert_queued_where::<IssueMail>(|mail| mail.subject() == "New error in sync");
+}
+
+#[laravel::test(app = create)]
+async fn held_back_groups_of_every_hour_reach_the_mail_after_it(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    let to_hour = 3600 - laravel::now().timestamp().as_second().rem_euclid(3600);
+    app.travel((to_hour - 600).seconds());
+    let monitor = app.resolve::<Monitor>().await;
+    let error = laravel::Error::from(std::io::Error::other("z"));
+    let fail = |task: i32| {
+        let place = Place::Task {
+            name: format!("task-{task}"),
+        };
+        monitor.recorder.record_error(&error, place, laravel::now().timestamp());
+    };
+
+    for task in 0..7 {
+        fail(task);
+    }
+    app.tick("monitor").await.unwrap();
+    // The next hour, while the limit is still used up.
+    app.travel(15.minutes());
+    for task in 7..14 {
+        fail(task);
+    }
+    app.tick("monitor").await.unwrap();
+    // After a restart, two hours on: another process sends what both hours held.
+    app.travel(1.hour());
+    crate::alert::announce::<Admin>(&second_process(), &HashMap::new())
+        .await
+        .unwrap();
+
+    let subjects: Vec<String> = mails
+        .queued::<IssueMail>()
+        .iter()
+        .map(|mail| mail.subject().to_owned())
+        .collect();
+    let single = subjects
+        .iter()
+        .filter(|subject| subject.starts_with("New error"))
+        .count();
+    let held: usize = subjects
+        .iter()
+        .filter(|subject| subject.contains("more new"))
+        .filter_map(|subject| subject.split_whitespace().next()?.parse::<usize>().ok())
+        .sum();
+    // Counted in the English mails: each of the 14 groups got a mail of its own or is counted in a mail after the hour.
+    assert_eq!(single + held, 14, "{subjects:?}");
+}
+
 #[laravel::test(app = create)]
 async fn pruning_is_scheduled(app: Application) {
     app.command("schedule:list")
@@ -834,13 +1005,14 @@ async fn pruning_is_scheduled(app: Application) {
 
 #[laravel::test(app = create)]
 async fn pruning_works_through_more_rows_than_one_batch(app: Application) {
-    fill_timings(2500, 1, 1, 20).await;
+    fill_timings(5000, 1, 1, 30).await;
 
     app.command("monitor:prune").await.assert_successful();
 
-    // 20 days of ten-minute buckets reach 2500 × 10 min ≈ 17.4 days back to 2.6 days ago: those older than 14 days go.
+    // From 30 days ago, 5000 ten-minute buckets reach about 34.7 days: the 16 days older than 14 go, 2304 rows, more
+    // than two batches.
     let left: u64 = db::table("monitor_timings").count().await.unwrap();
-    let expected = (2500 - (6 * 24 * 6)) as u64;
+    let expected = (5000 - (6 * 24 * 16)) as u64;
     assert!(left.abs_diff(expected) <= 1, "{left} left, about {expected} expected");
 }
 

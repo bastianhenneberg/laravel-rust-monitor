@@ -45,7 +45,7 @@ mod viewer;
 mod writer;
 
 use std::marker::PhantomData;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use laravel::auth::Authenticate;
@@ -55,7 +55,7 @@ use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
 use laravel::prelude::*;
 use laravel::queue::events::{JobFailed, JobProcessed};
-use laravel::schedule::events::ScheduledTaskFailed;
+use laravel::schedule::events::{ScheduledTaskFailed, ScheduledTaskFinished, ScheduledTaskStarting};
 use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
@@ -77,19 +77,24 @@ pub struct MonitorServiceProvider<U> {
     viewer: PhantomData<fn() -> U>,
 }
 
-/// The service the hooks and the tick share: this process's recorder, the id its time buckets are stored under, and
-/// the hour it held mails back in, if any.
+/// The service the hooks and the tick share: this process's recorder, the id its time buckets are stored under, one
+/// write at a time, and the last hour it looked for a mail after the hour.
 #[derive(Clone, Debug)]
 pub(crate) struct Monitor {
     pub(crate) recorder: Arc<Recorder>,
     pub(crate) instance: Uuid,
     pub(crate) started: Instant,
-    held: Arc<Mutex<Option<i64>>>,
+    pub(crate) writing: Arc<tokio::sync::Mutex<()>>,
+    digest_checked: Arc<Mutex<Option<i64>>>,
 }
 
 impl Monitor {
-    pub(crate) fn held_since(&self) -> MutexGuard<'_, Option<i64>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Whether this process still has to look for mails after `hour`, once per hour; marks it looked for.
+    pub(crate) fn first_look_in(&self, hour: i64) -> bool {
+        let mut checked = self.digest_checked.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = *checked != Some(hour);
+        *checked = Some(hour);
+        first
     }
 }
 
@@ -226,7 +231,8 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
             recorder: Arc::new(Recorder::new(self.settings.clone())),
             instance: str::uuid7(),
             started: Instant::now(),
-            held: Arc::default(),
+            writing: Arc::default(),
+            digest_checked: Arc::default(),
         };
         app.instance(monitor.clone());
         app.migrations().add(migrations());
@@ -257,10 +263,19 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
             hooks::job_failed(&failed, &event);
             async {}
         });
+        // Ticks don't run in the scheduler: it reads the switch before each task and writes after it.
+        app.events().listen(|_: Event<ScheduledTaskStarting>| async {
+            writer::logged(switch::follow_switch().await);
+        });
+        app.events().listen(|event: Event<ScheduledTaskFinished>| async move {
+            if event.result.error.is_none() {
+                writer::logged(writer::flush::<U>().await);
+            }
+        });
         let task_failed = monitor;
         app.events().listen(move |event: Event<ScheduledTaskFailed>| {
             hooks::task_failed(&task_failed, &event);
-            async {}
+            async { writer::logged(writer::flush::<U>().await) }
         });
 
         app.ticks()

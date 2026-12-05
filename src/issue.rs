@@ -57,6 +57,8 @@ pub struct Issue {
     resolved_by: Option<i64>,
     #[serde(skip)]
     notified_at: Option<Timestamp>,
+    #[serde(skip)]
+    returned_at: Option<Timestamp>,
 }
 
 /// Whether an error group still needs someone.

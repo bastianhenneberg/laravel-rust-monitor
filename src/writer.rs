@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use laravel::db::{self, col, values};
+use laravel::db::{self, Driver, col, values};
 use laravel::time::Timestamp;
 
 use crate::Monitor;
@@ -13,27 +13,53 @@ use crate::recorder::{Fingerprint, Occurrences, Place, Timing, Window};
 use crate::switch;
 use crate::viewer::MonitorViewer;
 
-/// Follows the stored switch, writes the window and forgets what was written, then mails about new error groups. A
-/// failed write keeps the window for the next tick.
+/// Follows the stored switch, then writes what was counted.
 pub(crate) async fn tick<U: MonitorViewer>() -> laravel::Result<()> {
     switch::follow_switch().await?;
+    flush::<U>().await
+}
+
+/// Logs what went wrong where the monitor works inside someone else's run, such as the scheduler's, which it mustn't
+/// fail.
+pub(crate) fn logged(result: laravel::Result<()>) {
+    if let Err(error) = result {
+        tracing::warn!(%error, "The monitor couldn't write what it counted.");
+    }
+}
+
+/// Writes what was counted, then mails about new error groups.
+pub(crate) async fn flush<U: MonitorViewer>() -> laravel::Result<()> {
     let monitor = laravel::resolve::<Monitor>().await?;
+    let written = write(&monitor).await?;
+    alert::announce::<U>(&monitor, &written.issues).await
+}
+
+/// Writes the window in one transaction and forgets what was written: a failed write changes nothing and keeps the
+/// window for the next one. One write at a time in a process.
+pub(crate) async fn write(monitor: &Monitor) -> laravel::Result<Window> {
+    let _writing = monitor.writing.lock().await;
     let window = monitor.recorder.snapshot();
-    write(&monitor, &window).await?;
+    db::transaction(async |tx| {
+        write_issues(tx.driver(), &window.issues).await?;
+        write_timings(monitor, &window).await?;
+        write_queries(monitor, &window).await
+    })
+    .await?;
     monitor.recorder.forget(&window);
-    alert::announce::<U>(&monitor, &window.issues).await
+    if window.overflow > 0 {
+        tracing::warn!(
+            dropped = window.overflow,
+            "The monitor kept no more slow queries or error groups in this window than its limit."
+        );
+    }
+    Ok(window)
 }
 
-async fn write(monitor: &Monitor, window: &Window) -> laravel::Result<()> {
-    write_issues(&window.issues).await?;
-    write_timings(monitor, window).await?;
-    write_queries(monitor, window).await
-}
-
-async fn write_issues(issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
+async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
     if issues.is_empty() {
         return Ok(());
     }
+    let now = laravel::now().timestamp();
     let rows: Vec<_> = issues
         .iter()
         .map(|(fingerprint, issue)| {
@@ -62,15 +88,17 @@ async fn write_issues(issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Re
             ["fingerprint"],
             values! {
                 occurrences: col("monitor_issues.occurrences") + db::excluded("occurrences"),
-                last_seen_at: db::excluded("last_seen_at"),
+                last_seen_at: later_last_seen(driver),
                 code_location: db::excluded("code_location"),
                 message: db::excluded("message"),
                 method: db::excluded("method"),
                 origin: db::excluded("origin"),
-                // A resolved group that comes back is open again, and to be announced again.
+                // A resolved group that comes back is open again, and to be announced again as back. MySQL assigns
+                // from left to right with the new values, so these read `resolved_at` before it is cleared.
+                returned_at: db::raw!("case when monitor_issues.resolved_at is null then monitor_issues.returned_at else {now} end"),
+                notified_at: db::raw!("case when monitor_issues.resolved_at is null then monitor_issues.notified_at end"),
                 resolved_at: db::raw!("null"),
                 resolved_by: db::raw!("null"),
-                notified_at: db::raw!("case when monitor_issues.resolved_at is null then monitor_issues.notified_at end"),
             },
         )
         .await?;
@@ -100,6 +128,16 @@ async fn write_issues(issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Re
         )
         .await?;
     Ok(())
+}
+
+/// The later of the stored and the incoming `last_seen_at`, as a process may write an older window after another wrote
+/// a newer one.
+fn later_last_seen(driver: Driver) -> db::Raw {
+    match driver {
+        Driver::Sqlite => db::raw!("max(monitor_issues.last_seen_at, excluded.last_seen_at)"),
+        Driver::MariaDb => db::raw!("greatest(monitor_issues.last_seen_at, values(last_seen_at))"),
+        _ => db::raw!("greatest(monitor_issues.last_seen_at, excluded.last_seen_at)"),
+    }
 }
 
 async fn write_timings(monitor: &Monitor, window: &Window) -> laravel::Result<()> {

@@ -25,15 +25,10 @@ pub(crate) async fn record_requests(monitor: Inject<Monitor>, request: Request, 
     let Some(route) = request.current_route().filter(|_| monitor.recorder.is_on()) else {
         return next.run(request).await;
     };
-    let place = (request.method().clone(), route.uri().to_owned());
+    let (method, route) = (request.method().clone(), route.uri().to_owned());
     let started = Instant::now();
 
-    let (response, (method, route)) = ROUTE
-        .scope(place, async {
-            let response = next.run(request).await;
-            (response, ROUTE.with(Clone::clone))
-        })
-        .await;
+    let response = ROUTE.scope((method.clone(), route.clone()), next.run(request)).await;
 
     let status = response.status().as_u16();
     monitor

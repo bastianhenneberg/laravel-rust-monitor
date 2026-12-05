@@ -37,9 +37,23 @@ All notable changes to this crate are documented here. The format follows
   for each route and job once the hour is more than an hour over, so that a week's report stays under 100 ms with 100
   routes on two processes.
 - `monitor:issues`, `monitor:resolve`, `monitor:enable` and `monitor:disable` on the console.
+- Each write is one transaction: a write that fails counts nothing twice. Names longer than their columns are cut.
+- An error group is the place in the code it fails at; its type is shown, spelled as `std::…`, and only tells groups
+  apart where the error names no place.
+- URLs in messages keep their scheme, host and path shape and lose their query; file paths keep only their
+  extension; a secret after its name and a lone `=` or `:` is masked, and so are long tokens without digits.
+- The mail on a group that came back says so from what is stored, not from what one process saw.
 
 ### Known limits
 
-- Errors outside a request, a job or a scheduled task, such as in a console command or a tick, are not counted.
+- Errors outside a request, a job or a scheduled task, such as in a console command or a tick, are not counted;
+  neither are errors of requests outside the `web` and `api` middleware groups or in global middleware, which have no
+  route yet.
+- The scheduler runs no ticks: it reads the switch before each task and writes after it, so a task's failure and its
+  slow queries arrive right after the task.
+- Tested on PostgreSQL. The SQL is written for MySQL, MariaDB and SQLite as well, but their test suites don't run yet.
+- A group's mail goes out at most once: when queueing it fails, the group stays without one rather than getting two.
+- Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or 200 new error
+  groups in one write, the rest are logged as a warning.
 - Beyond the last two hours, a report's period starts at a whole hour, as the hours are compacted.
 

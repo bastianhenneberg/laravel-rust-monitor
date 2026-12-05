@@ -42,8 +42,9 @@ pub trait MonitorViewer: Authenticatable<Id = i64> {
     /// Where their mail goes, such as `Address::from(self)` when the application already sends mail to its users.
     fn mail_address(&self) -> Address;
 
-    /// Runs `work`, building a mail for them, in their language. Without translations, as it is.
-    fn speaking<T>(&self, work: impl Future<Output = T> + Send) -> impl Future<Output = T> + Send {
+    /// Runs `work`, building a mail for them, in their locale, as Laravel's `withLocale` does. Without translations,
+    /// as it is.
+    fn with_locale<T>(&self, work: impl Future<Output = T> + Send) -> impl Future<Output = T> + Send {
         work
     }
 

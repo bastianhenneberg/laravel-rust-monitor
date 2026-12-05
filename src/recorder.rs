@@ -19,10 +19,16 @@ use crate::settings::Settings;
 
 /// The length of a time bucket, in seconds.
 pub(crate) const BUCKET_SECONDS: i64 = 600;
-/// How many different routes, jobs and slow queries one bucket keeps, and how many error groups one window keeps;
-/// the rest only counts as [`Window::overflow`].
+/// How many different routes, jobs and slow queries one bucket keeps, and how many error groups one window keeps.
+/// Routes and jobs past it count under [`OTHERS`]; slow queries and error groups past it only as
+/// [`Window::overflow`], which the tick logs.
 const MAX_ENTRIES: usize = 500;
 const MAX_ISSUES: usize = 200;
+/// The name the routes and jobs past [`MAX_ENTRIES`] count under, so that totals stay right.
+pub(crate) const OTHERS: &str = "(others)";
+/// How many characters of a route, job, task, error type or code location are kept: what the columns hold, with
+/// room for the method in front of a route.
+const NAME_LENGTH: usize = 240;
 
 /// What the monitor counts, shared by its hooks and its tick.
 #[derive(Debug)]
@@ -146,22 +152,12 @@ impl Recorder {
         }
         let slow = elapsed >= self.settings.slow_request_threshold(route);
         let failed = status >= 500;
-        let bucket = bucket_of(at);
+        let route = masking::bounded(route, NAME_LENGTH);
         let mut window = self.window();
-        let Window { buckets, overflow, .. } = &mut *window;
-        let routes = buckets
-            .entry(bucket)
-            .or_default()
-            .requests
-            .entry(method.clone())
-            .or_default();
-        if let Some(timing) = routes.get_mut(route) {
-            timing.add(elapsed, failed, slow);
-        } else if routes.len() < MAX_ENTRIES {
-            routes.entry(route.to_owned()).or_default().add(elapsed, failed, slow);
-        } else {
-            *overflow += 1;
-        }
+        let bucket = window.buckets.entry(bucket_of(at)).or_default();
+        let room = bucket.requests.values().map(HashMap::len).sum::<usize>() < MAX_ENTRIES;
+        let routes = bucket.requests.entry(method.clone()).or_default();
+        count_within(routes, &route, room, (elapsed, failed, slow));
     }
 
     pub(crate) fn record_job(&self, name: &str, failed: bool, elapsed: Duration, at: Timestamp) {
@@ -169,17 +165,11 @@ impl Recorder {
             return;
         }
         let slow = elapsed >= self.settings.slow_job;
-        let bucket = bucket_of(at);
+        let name = masking::bounded(name, NAME_LENGTH);
         let mut window = self.window();
-        let Window { buckets, overflow, .. } = &mut *window;
-        let jobs = &mut buckets.entry(bucket).or_default().jobs;
-        if let Some(timing) = jobs.get_mut(name) {
-            timing.add(elapsed, failed, slow);
-        } else if jobs.len() < MAX_ENTRIES {
-            jobs.entry(name.to_owned()).or_default().add(elapsed, failed, slow);
-        } else {
-            *overflow += 1;
-        }
+        let jobs = &mut window.buckets.entry(bucket_of(at)).or_default().jobs;
+        let room = jobs.len() < MAX_ENTRIES;
+        count_within(jobs, &name, room, (elapsed, failed, slow));
     }
 
     pub(crate) fn record_query(&self, query: &QueryInfo, at: Timestamp) {
@@ -190,7 +180,7 @@ impl Recorder {
         if self.settings.ignores_query(&sql) {
             return;
         }
-        let location = masking::location(query.location);
+        let location = masking::truncated(&masking::location(query.location), NAME_LENGTH);
         let fingerprint = Fingerprint::of(&[&query.connection, &sql]);
         let elapsed = *query.elapsed;
         let bucket = bucket_of(at);
@@ -240,14 +230,18 @@ impl Recorder {
         at: Timestamp,
     ) {
         let message = masking::message(message);
+        let exception_type = masking::truncated(&masking::type_name(exception_type), NAME_LENGTH);
+        let location = location.map(|location| masking::truncated(&location, NAME_LENGTH));
+        let place = place.truncated(NAME_LENGTH);
         let (kind, name) = match &place {
             Place::Request { .. } => ("request", ""),
             Place::Job { name } => ("job", name.as_str()),
             Place::Task { name } => ("task", name.as_str()),
         };
+        // The place in the code is the group; the type is shown, as its spelling may change with the toolchain.
         let fingerprint = match &location {
-            Some(location) => Fingerprint::of(&[kind, name, exception_type, location]),
-            None => Fingerprint::of(&[kind, name, exception_type, &message]),
+            Some(location) => Fingerprint::of(&[kind, name, location]),
+            None => Fingerprint::of(&[kind, name, &exception_type, &message]),
         };
         let mut window = self.window();
         let Window { issues, overflow, .. } = &mut *window;
@@ -259,7 +253,7 @@ impl Recorder {
             issues.insert(
                 fingerprint,
                 Occurrences {
-                    exception_type: exception_type.to_owned(),
+                    exception_type,
                     location,
                     message,
                     place,
@@ -278,14 +272,14 @@ impl Recorder {
         self.window().clone()
     }
 
-    /// Drops what `written` held: its error counts, its overflow and every bucket but the newest, which keeps adding
-    /// up until a newer one starts, as a bucket's row is overwritten with its total each time.
+    /// Drops what `written` held: its error counts, its overflow and every bucket but the newest it wrote, which may
+    /// have counted more while it was written, as a bucket's row is overwritten with its total each time.
     pub(crate) fn forget(&self, written: &Window) {
+        let newest_written = written.buckets.keys().next_back().copied();
         let mut window = self.window();
-        let newest = window.buckets.keys().next_back().copied();
         window
             .buckets
-            .retain(|bucket, _| Some(*bucket) == newest || !written.buckets.contains_key(bucket));
+            .retain(|bucket, _| Some(*bucket) == newest_written || !written.buckets.contains_key(bucket));
         for (fingerprint, done) in &written.issues {
             if let Some(occurrences) = window.issues.get_mut(fingerprint) {
                 occurrences.count = occurrences.count.saturating_sub(done.count);
@@ -299,6 +293,44 @@ impl Recorder {
 
     fn window(&self) -> MutexGuard<'_, Window> {
         self.window.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Place {
+    fn truncated(self, length: usize) -> Self {
+        match self {
+            Place::Request { method, route } => Place::Request {
+                method,
+                route: masking::truncated(&route, length),
+            },
+            Place::Job { name } => Place::Job {
+                name: masking::truncated(&name, length),
+            },
+            Place::Task { name } => Place::Task {
+                name: masking::truncated(&name, length),
+            },
+        }
+    }
+}
+
+/// Adds a run to the timing of `name`, or of [`OTHERS`] when `name` isn't counted yet and there is no `room` for it.
+fn count_within(
+    timings: &mut HashMap<String, Timing>,
+    name: &str,
+    room: bool,
+    (elapsed, failed, slow): (Duration, bool, bool),
+) {
+    let name = if room || timings.contains_key(name) {
+        name
+    } else {
+        OTHERS
+    };
+    if let Some(timing) = timings.get_mut(name) {
+        timing.add(elapsed, failed, slow);
+    } else {
+        let mut timing = Timing::default();
+        timing.add(elapsed, failed, slow);
+        timings.insert(name.to_owned(), timing);
     }
 }
 
@@ -382,10 +414,11 @@ mod tests {
             AT,
         );
 
+        // One place in the code is one group, whatever type failed there; without a place, type and message tell.
         let issues = recorder.snapshot().issues;
         let mut counts: Vec<u64> = issues.values().map(|issue| issue.count).collect();
         counts.sort_unstable();
-        assert_eq!(counts, [1, 2, 2]);
+        assert_eq!(counts, [2, 3]);
         assert!(issues.values().all(|issue| issue.message == "user ? missing"));
     }
 
@@ -405,6 +438,104 @@ mod tests {
         let window = recorder.snapshot();
         assert_eq!(window.issues.len(), MAX_ISSUES);
         assert_eq!(window.overflow, 1);
+    }
+
+    #[test]
+    fn routes_past_the_limit_of_all_methods_count_under_others() {
+        let recorder = recorder();
+        for method in [Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            for route in 0..MAX_ENTRIES {
+                recorder.record_request(&method, &format!("/r{route}"), 200, Duration::from_millis(1), AT);
+            }
+        }
+
+        let window = recorder.snapshot();
+        let bucket = window.buckets.values().next().unwrap();
+        let named = bucket
+            .requests
+            .values()
+            .flat_map(HashMap::keys)
+            .filter(|route| *route != OTHERS)
+            .count();
+        let others: u64 = bucket
+            .requests
+            .values()
+            .filter_map(|routes| routes.get(OTHERS))
+            .map(|timing| timing.count)
+            .sum();
+        assert_eq!(named, MAX_ENTRIES);
+        assert_eq!(others, 4 * MAX_ENTRIES as u64);
+    }
+
+    #[test]
+    fn a_long_route_is_cut_to_what_its_column_holds() {
+        let recorder = recorder();
+        recorder.record_request(
+            &Method::GET,
+            &format!("/{}", "a".repeat(300)),
+            200,
+            Duration::from_millis(1),
+            AT,
+        );
+
+        let window = recorder.snapshot();
+        let route = window.buckets.values().next().unwrap().requests[&Method::GET]
+            .keys()
+            .next()
+            .unwrap()
+            .clone();
+        assert_eq!(route.chars().count(), NAME_LENGTH + 1);
+    }
+
+    #[test]
+    fn a_new_bucket_while_writing_loses_nothing_of_the_one_written() {
+        let recorder = recorder();
+        let (first, second) = (
+            Timestamp::from_second(600).unwrap(),
+            Timestamp::from_second(1200).unwrap(),
+        );
+        recorder.record_request(&Method::GET, "/", 200, Duration::from_millis(1), first);
+        let written = recorder.snapshot();
+        recorder.record_request(&Method::GET, "/", 200, Duration::from_millis(1), first);
+        recorder.record_request(&Method::GET, "/", 200, Duration::from_millis(1), second);
+
+        recorder.forget(&written);
+
+        let window = recorder.snapshot();
+        assert_eq!(window.buckets[&600].requests[&Method::GET]["/"].count, 2);
+        assert_eq!(window.buckets[&1200].requests[&Method::GET]["/"].count, 1);
+    }
+
+    /// An error whose text counts a request, as code of the application may do anything.
+    #[derive(Debug)]
+    struct Loud(std::sync::Arc<Recorder>);
+
+    impl fmt::Display for Loud {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.0
+                .record_request(&Method::GET, "/", 200, Duration::from_millis(1), AT);
+            f.write_str("loud")
+        }
+    }
+
+    impl std::error::Error for Loud {}
+
+    #[test]
+    fn an_error_is_read_before_the_lock_is_taken() {
+        let recorder = std::sync::Arc::new(recorder());
+        let error = laravel::Error::from(Loud(std::sync::Arc::clone(&recorder)));
+        let (done, finished) = std::sync::mpsc::channel();
+        let counting = std::sync::Arc::clone(&recorder);
+        std::thread::spawn(move || {
+            counting.record_error(&error, Place::Task { name: "t".into() }, AT);
+            let _ = done.send(());
+        });
+
+        assert!(
+            finished.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "recording the error waited on itself"
+        );
+        assert_eq!(recorder.snapshot().issues.len(), 1);
     }
 
     #[test]
