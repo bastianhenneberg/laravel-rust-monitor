@@ -1,0 +1,59 @@
+use laravel::db;
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+
+use crate::common::{self, issue};
+
+// A test reads a switch once: the framework keeps what it read for the rest of the request.
+#[laravel::test(app = common::create)]
+async fn the_monitor_is_switched_on_on_the_console(app: Application) -> laravel::Result<()> {
+    app.command("monitor:enable")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("The monitor is on.");
+
+    assert!(laravel_rust_monitor::is_active().await?);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_monitor_is_switched_off_on_the_console(app: Application) -> laravel::Result<()> {
+    app.command("monitor:enable").await.assert_successful();
+    app.command("monitor:disable")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("The monitor is off.");
+
+    assert!(!laravel_rust_monitor::is_active().await?);
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn open_groups_are_listed_and_resolved_on_the_console(app: Application) -> laravel::Result<()> {
+    let id = issue("/orders/{order}", 1).await?;
+
+    app.command("monitor:issues")
+        .await
+        .assert_successful()
+        .assert_output_contains("GET /orders/{order}");
+    app.command(&format!("monitor:resolve {id}")).await.assert_successful();
+
+    let (resolved_at, resolved_by): (Option<Timestamp>, Option<i64>) = db::table("monitor_issues")
+        .select(["resolved_at", "resolved_by"])
+        .first()
+        .await?
+        .unwrap();
+    assert!(resolved_at.is_some());
+    assert_eq!(resolved_by, None);
+    app.command("monitor:issues")
+        .await
+        .assert_successful()
+        .assert_output_missing("GET /orders/{order}");
+    app.command("monitor:resolve 999")
+        .await
+        .assert_error_output_contains("There is no error group 999.");
+
+    Ok(())
+}

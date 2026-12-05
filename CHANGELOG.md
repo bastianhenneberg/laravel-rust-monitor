@@ -25,8 +25,21 @@ All notable changes to this crate are documented here. The format follows
 - `MonitorServiceProvider` is generic over the application's user type, which implements `MonitorViewer`.
 - `MonitorServiceProvider` settings: `slow_requests_after`, `slow_route_after`, `slow_queries_after`,
   `slow_jobs_after`, `ignore_route`, `ignore_table`, `keep_measurements_for`, `keep_issue_history_for` and `without_mail`.
+- `routes::<User>()`, the monitor's pages as JSON, mounted under a prefix the application chooses: the overview, the
+  error groups with their hourly history, resolving them and opening them again, routes and jobs with their
+  percentiles, and slow queries. Behind the framework's `Authenticate`; to anyone `MonitorViewer::may_monitor` refuses
+  they answer `404` before reading their input. The mails link to these pages where they are mounted.
+- The same as functions for an application's own pages or tools: `issue::list`, `show`, `resolve` and `reopen`,
+  `report::overview`, `routes`, `queries` and `jobs`, each asking `MonitorViewer::may_monitor` first.
+- `snapshot`: a typed `HealthSnapshot` of the database, the queue, failed jobs, uptime, and the error groups and slow
+  queries since a moment, for an application to report wherever it reports its health.
+- `monitor:compact`, scheduled hourly on one server: an hour's ten-minute buckets of every process become one row
+  for each route and job once the hour is more than an hour over, so that a week's report stays under 100 ms with 100
+  routes on two processes.
+- `monitor:issues`, `monitor:resolve`, `monitor:enable` and `monitor:disable` on the console.
 
 ### Known limits
 
 - Errors outside a request, a job or a scheduled task, such as in a console command or a tick, are not counted.
+- Beyond the last two hours, a report's period starts at a whole hour, as the hours are compacted.
 

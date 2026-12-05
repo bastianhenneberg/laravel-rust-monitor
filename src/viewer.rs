@@ -1,18 +1,28 @@
 //! Who may look at the monitor and who hears from it: the application answers through its user type.
 
+use laravel::auth::Authenticatable;
 use laravel::mail::Address;
 
 use crate::alert::MailText;
 
-/// The application's user type, as the monitor asks it: who gets the mail on a new error, in which language.
+/// The application's user type, as the monitor asks it: who may look at it, who gets the mail on a new error, in
+/// which language.
 ///
 /// The monitor knows nothing of roles or logins. Connect an application by implementing this for its user, such as
 /// with its super admins as the recipients:
 ///
 /// ```ignore
 /// impl MonitorViewer for User {
+///     async fn may_monitor(&self) -> laravel::Result<bool> {
+///         Ok(self.is_super_admin)
+///     }
+///
 ///     async fn monitor_recipients() -> laravel::Result<Vec<Self>> {
 ///         User::query().filter(User::is_super_admin.eq(true)).get().await
+///     }
+///
+///     fn mail_address(&self) -> Address {
+///         Address::from(self)
 ///     }
 ///
 ///     fn translate(&self, text: MailText) -> String {
@@ -20,13 +30,17 @@ use crate::alert::MailText;
 ///     }
 /// }
 /// ```
-pub trait MonitorViewer: Send + Sync + Sized + 'static
-where
-    for<'a> Address: From<&'a Self>,
-{
+pub trait MonitorViewer: Authenticatable<Id = i64> {
+    /// Whether they may look at the monitor, resolve its errors and open them again. Asked first on every page,
+    /// function and tool, so that losing it takes effect at once; to someone who may not, the monitor isn't there.
+    fn may_monitor(&self) -> impl Future<Output = laravel::Result<bool>> + Send;
+
     /// The people who get a mail when an error comes up for the first time or comes back after it was resolved. None
     /// means no mail.
     fn monitor_recipients() -> impl Future<Output = laravel::Result<Vec<Self>>> + Send;
+
+    /// Where their mail goes, such as `Address::from(self)` when the application already sends mail to its users.
+    fn mail_address(&self) -> Address;
 
     /// Runs `work`, building a mail for them, in their language. Without translations, as it is.
     fn speaking<T>(&self, work: impl Future<Output = T> + Send) -> impl Future<Output = T> + Send {
@@ -39,4 +53,9 @@ where
     fn translate(&self, text: MailText) -> String {
         text.english()
     }
+}
+
+/// Goes on when `viewer` may look at the monitor; `404` otherwise, as if it weren't there.
+pub(crate) async fn allowed<U: MonitorViewer>(viewer: &U) -> laravel::Result<()> {
+    laravel::abort_unless(viewer.may_monitor().await?, 404)
 }

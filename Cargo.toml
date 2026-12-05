@@ -27,6 +27,8 @@ features = ["laravel-rust/database-postgres"]
 
 [dependencies]
 laravel-rust = { version = "0.2.0", default-features = false, features = ["database"] }
+# Both come with the framework already: the types the monitor answers with are serialized as JSON.
+serde = { version = "1", features = ["derive"] }
 # SHA-256 (RustCrypto, MIT/Apache-2.0), already in every application through the framework: an error group's
 # fingerprint must stay the same across processes, restarts and Rust versions, which std's hashers don't promise.
 sha2 = "0.11"

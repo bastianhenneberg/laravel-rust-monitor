@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use laravel::auth::Authenticatable;
 use laravel::db::{self, col};
 use laravel::foundation::ApplicationBuilder;
+use laravel::hash::PasswordHash;
 use laravel::http::Method;
 use laravel::mail::{self, Address};
 use laravel::queue::{Queueable, job};
@@ -13,6 +15,7 @@ use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
 use crate::alert::IssueMail;
+use crate::histogram::Histogram;
 use crate::recorder::{Place, Window};
 use crate::{MailText, Monitor, MonitorServiceProvider, MonitorViewer};
 
@@ -77,6 +80,9 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
             routing.api(|route| {
                 route.get("/ping", async || "pong");
             });
+            routing.web(|route| {
+                route.prefix("/super-admin").group(crate::routes::<Admin>);
+            });
         })
         .with_schedule(|schedule, _| {
             schedule.call(nightly_import).every_minute().name("nightly-import");
@@ -99,19 +105,39 @@ const BROKEN_PAGES: [&str; 7] = [
     "/broken-7",
 ];
 
-/// The people the test application mails: one reads German, one English.
+/// The people the test application mails: one reads German, one English. They never sign in here; the pages are
+/// tested with real accounts in `tests/`.
+#[derive(Clone)]
 struct Admin {
     email: &'static str,
     german: bool,
 }
 
-impl From<&Admin> for Address {
-    fn from(admin: &Admin) -> Self {
-        Address::new(admin.email)
+impl Authenticatable for Admin {
+    type Id = i64;
+
+    fn auth_id(&self) -> i64 {
+        i64::from(self.german)
+    }
+
+    fn auth_password(&self) -> Option<&PasswordHash> {
+        None
+    }
+
+    fn remember_token(&self) -> Option<&str> {
+        None
     }
 }
 
 impl MonitorViewer for Admin {
+    fn may_monitor(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(true))
+    }
+
+    fn mail_address(&self) -> Address {
+        Address::new(self.email)
+    }
+
     fn monitor_recipients() -> impl Future<Output = laravel::Result<Vec<Self>>> + Send {
         std::future::ready(Ok(vec![
             Admin {
@@ -616,7 +642,7 @@ async fn a_new_error_is_mailed_once_to_each_recipient_in_their_language(app: App
             && text.contains("io::error::Error")
             && text.contains("Where: GET /fail")
             && text.contains("In the code: src/tests.rs:")
-            && text.contains("/monitor/issues/")
+            && text.contains("Open in the monitor: http://localhost/super-admin/monitor/issues/")
             && !text.contains("invoice")
     });
 }
@@ -675,7 +701,9 @@ async fn more_than_five_new_errors_an_hour_come_as_one_mail_after_the_hour(app: 
     mails.assert_queued_where::<IssueMail>(|mail| {
         mail.has_to("ben@example.com")
             && mail.subject() == "2 more new errors"
-            && mail.text().is_some_and(|text| text.contains("/monitor"))
+            && mail
+                .text()
+                .is_some_and(|text| text.contains("http://localhost/super-admin/monitor/issues"))
     });
 }
 
@@ -698,10 +726,10 @@ async fn without_mail_new_errors_are_recorded_and_not_mailed(app: Application) {
 
 /// Inserts `rows` time buckets of `routes` routes, ten minutes apart from `days` days ago on, each with a histogram as
 /// a busy route has one.
-async fn fill_timings(rows: i64, routes: i64, days: i64) {
+async fn fill_timings(rows: i64, routes: i64, processes: i64, days: i64) {
     db::query!(
         "insert into monitor_timings (kind, name, bucket, instance, count, failures, slow, total_us, max_us, histogram)
-         select 'request', 'GET /route/' || (n % {routes}), now() - ({days} * interval '1 day') + (n / {routes}) * interval '10 minutes',
+         select 'request', 'GET /route/' || (n % {routes}), now() - ({days} * interval '1 day') + (n / ({routes} * {processes})) * interval '10 minutes',
                 gen_random_uuid(), 120, 1, 3, 9000000, 2400000,
                 '70:3,72:8,74:15,75:22,76:30,77:41,78:52,79:60,80:55,81:44,82:31,83:20,84:12,86:6,88:3,92:2,99:1,110:1,121:1'
          from generate_series(1, {rows}) as n"
@@ -709,6 +737,91 @@ async fn fill_timings(rows: i64, routes: i64, days: i64) {
     .statement()
     .await
     .unwrap();
+}
+
+/// A stored time bucket of one process at `minute` past the hour `hours_ago`, whose requests took 10 and 30 ms.
+async fn bucket_of(name: &str, hours_ago: i64, minute: i64) {
+    let at = laravel::now().timestamp().as_second().div_euclid(3600) * 3600 - hours_ago * 3600 + minute * 60;
+    let mut histogram = Histogram::default();
+    histogram.record(Duration::from_millis(10));
+    histogram.record(Duration::from_millis(30));
+    db::table("monitor_timings")
+        .insert(db::values! {
+            kind: "request",
+            name: name,
+            bucket: Timestamp::from_second(at).unwrap(),
+            instance: laravel::str::uuid7(),
+            count: 2,
+            failures: 1,
+            slow: 0,
+            total_us: 40_000,
+            max_us: 30_000,
+            histogram: histogram.encode(),
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test(app = create)]
+async fn hours_well_over_are_compacted_into_a_row_for_each_route(app: Application) {
+    for minute in [0, 10, 50] {
+        bucket_of("GET /orders", 3, minute).await;
+        bucket_of("GET /users", 3, minute).await;
+    }
+    bucket_of("GET /orders", 1, 50).await;
+
+    app.command("monitor:compact")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Compacted 6 time buckets.");
+    // A late write of a process into a compacted hour is merged into its row on the next run.
+    bucket_of("GET /orders", 3, 20).await;
+    app.command("monitor:compact").await.assert_successful();
+
+    let rows: Vec<(String, laravel::str::Uuid, i64, i64, i64, i64, String)> = db::table("monitor_timings")
+        .select([
+            "name",
+            "instance",
+            "count",
+            "failures",
+            "total_us",
+            "max_us",
+            "histogram",
+        ])
+        .order_by(col("bucket"))
+        .order_by(col("name"))
+        .get()
+        .await
+        .unwrap();
+    let nil = laravel::str::Uuid::nil();
+    let mut eight = Histogram::default();
+    for _ in 0..4 {
+        eight.record(Duration::from_millis(10));
+        eight.record(Duration::from_millis(30));
+    }
+    let mut six = Histogram::default();
+    for _ in 0..3 {
+        six.record(Duration::from_millis(10));
+        six.record(Duration::from_millis(30));
+    }
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        rows[0],
+        ("GET /orders".to_owned(), nil, 8, 4, 160_000, 30_000, eight.encode())
+    );
+    assert_eq!(
+        rows[1],
+        ("GET /users".to_owned(), nil, 6, 3, 120_000, 30_000, six.encode())
+    );
+    assert_ne!(rows[2].1, nil, "the last full hour stays at ten minutes");
+}
+
+#[laravel::test(app = create)]
+async fn compacting_is_scheduled_hourly(app: Application) {
+    app.command("schedule:list")
+        .await
+        .assert_successful()
+        .assert_output_contains("monitor:compact");
 }
 
 #[laravel::test(app = create)]
@@ -721,7 +834,7 @@ async fn pruning_is_scheduled(app: Application) {
 
 #[laravel::test(app = create)]
 async fn pruning_works_through_more_rows_than_one_batch(app: Application) {
-    fill_timings(2500, 1, 20).await;
+    fill_timings(2500, 1, 1, 20).await;
 
     app.command("monitor:prune").await.assert_successful();
 
@@ -737,7 +850,7 @@ async fn pruning_works_through_more_rows_than_one_batch(app: Application) {
 #[ignore = "a measurement, not a check"]
 #[expect(clippy::print_stdout, reason = "a measurement reports what it measured")]
 async fn size_of_two_weeks_of_measurements() {
-    fill_timings(100 * 6 * 24 * 14 * 2, 100, 14).await;
+    fill_timings(100 * 6 * 24 * 14 * 2, 100, 2, 14).await;
 
     let (rows, size): (i64, String) =
         db::query!("select count(*), pg_size_pretty(pg_total_relation_size('monitor_timings')) from monitor_timings")
@@ -746,6 +859,47 @@ async fn size_of_two_weeks_of_measurements() {
             .unwrap()
             .unwrap();
     println!("{rows} rows in monitor_timings take {size} with their indexes");
+}
+
+/// How long compacting two weeks of measurements takes the first time, and the reports over them after, in a release
+/// build: `cargo test --release
+/// --features laravel-rust/database-postgres -- --ignored --nocapture reports_over`.
+#[laravel::test(app = create)]
+#[ignore = "a measurement, not a check"]
+#[expect(clippy::print_stdout, reason = "a measurement reports what it measured")]
+async fn reports_over_two_weeks_of_measurements() {
+    fill_timings(100 * 6 * 24 * 14 * 2, 100, 2, 14).await;
+    let started = Instant::now();
+    let compacted = crate::compaction::compact_closed_hours().await.unwrap();
+    let rows: u64 = db::table("monitor_timings").count().await.unwrap();
+    println!(
+        "compacting {compacted} buckets into {rows} rows took {:?}",
+        started.elapsed()
+    );
+    let admin = Admin {
+        email: "anna@example.com",
+        german: true,
+    };
+    for period in [
+        crate::report::Period::Hour,
+        crate::report::Period::Day,
+        crate::report::Period::Week,
+    ] {
+        let filter = crate::report::ReportFilter {
+            period: Some(period),
+            sort: None,
+        };
+        let started = Instant::now();
+        let routes = crate::report::routes(&admin, &filter).await.unwrap();
+        let routes_took = started.elapsed();
+        let started = Instant::now();
+        crate::report::overview(&admin, period).await.unwrap();
+        println!(
+            "{period:?}: routes {routes_took:?} for {} routes, overview {:?}",
+            routes.len(),
+            started.elapsed()
+        );
+    }
 }
 
 /// What the monitor adds to a whole request through the application, in a release build: `cargo test --release

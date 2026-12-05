@@ -1,0 +1,7 @@
+//! The monitor as an application uses it: its pages, its reports, its snapshot and its commands.
+
+mod commands;
+mod common;
+mod health;
+mod issues;
+mod reports;

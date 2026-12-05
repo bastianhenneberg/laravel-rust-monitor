@@ -28,10 +28,15 @@
 
 mod alert;
 mod commands;
+mod compaction;
+mod health;
 mod histogram;
 mod hooks;
+mod http;
+pub mod issue;
 mod masking;
 mod recorder;
+pub mod report;
 mod settings;
 mod switch;
 #[cfg(test)]
@@ -41,12 +46,13 @@ mod writer;
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
+use laravel::auth::Authenticate;
 use laravel::container::{Container, Registrar};
 use laravel::db;
 use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
-use laravel::mail::Address;
 use laravel::prelude::*;
 use laravel::queue::events::{JobFailed, JobProcessed};
 use laravel::schedule::events::ScheduledTaskFailed;
@@ -54,6 +60,7 @@ use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
 pub use alert::MailText;
+pub use health::{HealthSnapshot, snapshot};
 pub use switch::{activate, deactivate, is_active, recording};
 pub use viewer::MonitorViewer;
 
@@ -76,6 +83,7 @@ pub struct MonitorServiceProvider<U> {
 pub(crate) struct Monitor {
     pub(crate) recorder: Arc<Recorder>,
     pub(crate) instance: Uuid,
+    pub(crate) started: Instant,
     held: Arc<Mutex<Option<i64>>>,
 }
 
@@ -86,6 +94,37 @@ impl Monitor {
 }
 
 laravel::db::migrations!(fn migrations = "database/migrations");
+
+/// The monitor's pages, answered as JSON.
+///
+/// `/monitor` (the overview), `/monitor/issues` and `/monitor/issues/{issue}`, `POST` and
+/// `DELETE /monitor/issues/{issue}/resolution` (resolve and open again), `/monitor/routes`, `/monitor/queries` and
+/// `/monitor/jobs`.
+///
+/// Mount them among the application's web routes under the prefix it chooses. Who may see them, the application
+/// answers through [`MonitorViewer::may_monitor`]; to anyone else they answer `404`.
+///
+/// ```ignore
+/// routing.web(|route| {
+///     route.prefix("/super-admin").group(laravel_rust_monitor::routes::<User>);
+/// });
+/// ```
+pub fn routes<U: MonitorViewer>(route: &mut Router) {
+    route
+        .prefix("/monitor")
+        .middleware(Authenticate)
+        .middleware(http::MayMonitor::<U>::new())
+        .group(|route| {
+            route.get("", http::overview::<U>);
+            route.get("/issues", http::issues::<U>);
+            route.get("/issues/{issue}", http::issue::<U>);
+            route.post("/issues/{issue}/resolution", http::resolve::<U>);
+            route.delete("/issues/{issue}/resolution", http::reopen::<U>);
+            route.get("/routes", http::routes::<U>);
+            route.get("/queries", http::queries::<U>);
+            route.get("/jobs", http::jobs::<U>);
+        });
+}
 
 impl<U> Default for MonitorServiceProvider<U> {
     fn default() -> Self {
@@ -181,14 +220,12 @@ impl<U> MonitorServiceProvider<U> {
     }
 }
 
-impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U>
-where
-    for<'a> Address: From<&'a U>,
-{
+impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
     fn register(&self, app: &mut Registrar) {
         let monitor = Monitor {
             recorder: Arc::new(Recorder::new(self.settings.clone())),
             instance: str::uuid7(),
+            started: Instant::now(),
             held: Arc::default(),
         };
         app.instance(monitor.clone());
@@ -198,6 +235,7 @@ where
             .command("monitor:prune")
             .daily_at("03:17")
             .on_one_runner();
+        app.schedule().command("monitor:compact").hourly_at(7).on_one_runner();
 
         app.middleware().web(|web| {
             web.prepend(hooks::record_requests);

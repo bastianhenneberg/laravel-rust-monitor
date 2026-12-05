@@ -1,0 +1,159 @@
+//! A small application with the monitor, its pages under `/admin`, and accounts of which administrators may look.
+
+use laravel::auth::{Authenticatable, RememberToken};
+use laravel::db::{self, values};
+use laravel::foundation::ApplicationBuilder;
+use laravel::hash::PasswordHash;
+use laravel::mail::Address;
+use laravel::model::{self, create, model};
+use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
+
+use laravel_rust_monitor::{MailText, MonitorServiceProvider, MonitorViewer};
+
+laravel::db::migrations!(fn migrations = "tests/migrations");
+
+#[model]
+#[derive(Authenticatable)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub email: String,
+    #[serde(skip)]
+    pub password: PasswordHash,
+    #[serde(skip)]
+    pub remember_token: Option<RememberToken>,
+    #[default]
+    pub is_admin: bool,
+}
+
+impl MonitorViewer for User {
+    fn may_monitor(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(self.is_admin))
+    }
+
+    async fn monitor_recipients() -> laravel::Result<Vec<Self>> {
+        User::query().filter(User::is_admin.eq(true)).get().await
+    }
+
+    fn mail_address(&self) -> Address {
+        Address::new(&self.email)
+    }
+
+    fn translate(&self, text: MailText) -> String {
+        text.english()
+    }
+}
+
+impl User {
+    pub async fn admin() -> laravel::Result<Self> {
+        create!(User {
+            name: "Ada",
+            email: "ada@example.com",
+            password: "secret",
+            is_admin: true
+        })
+        .await
+    }
+
+    pub async fn member() -> laravel::Result<Self> {
+        create!(User {
+            name: "Bob",
+            email: "bob@example.com",
+            password: "secret"
+        })
+        .await
+    }
+}
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_migrations(migrations())
+        .with_auth(|auth, _| {
+            auth.session::<model::Users<User>>();
+        })
+        .with_providers(|providers| {
+            providers.add(MonitorServiceProvider::<User>::new());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.prefix("/admin").group(laravel_rust_monitor::routes::<User>);
+            });
+        })
+        .with_envs([
+            ("CACHE_STORE", "database"),
+            ("MAIL_MAILER", "log"),
+            ("SESSION_DRIVER", "memory"),
+        ])
+        .refresh_database()
+}
+
+pub fn create() -> Application {
+    configure().create()
+}
+
+/// An error group as the tick writes it, `hours_ago` since it failed last.
+pub async fn issue(origin: &str, hours_ago: i64) -> laravel::Result<i64> {
+    let at = laravel::now().minus(hours_ago.hours()).timestamp();
+    db::table("monitor_issues")
+        .insert_get_id(
+            values! {
+                kind: "request",
+                fingerprint: laravel::str::random(64),
+                exception_type: "std::io::Error",
+                code_location: "src/orders.rs:12",
+                message: "order ? not found",
+                method: "GET",
+                origin: origin,
+                occurrences: 3,
+                first_seen_at: at,
+                last_seen_at: at,
+            },
+            "id",
+        )
+        .await
+}
+
+/// One process's time bucket of `name`, `minutes_ago` ago, whose requests took `millis` each.
+pub async fn timing(kind: &str, name: &str, minutes_ago: i64, millis: &[i64], failures: i64) -> laravel::Result<()> {
+    let bucket =
+        Timestamp::from_second(laravel::now().minus(minutes_ago.minutes()).timestamp().as_second() / 600 * 600)?;
+    let histogram = histogram(millis);
+    let total: i64 = millis.iter().sum::<i64>() * 1000;
+    let max = millis.iter().max().copied().unwrap_or_default() * 1000;
+    db::table("monitor_timings")
+        .insert(values! {
+            kind: kind,
+            name: name,
+            bucket: bucket,
+            instance: laravel::str::uuid7(),
+            count: i64::try_from(millis.len()).unwrap_or_default(),
+            failures: failures,
+            slow: 0,
+            total_us: total,
+            max_us: max,
+            histogram: histogram,
+        })
+        .await?;
+    Ok(())
+}
+
+/// The stored form of durations in milliseconds: bucket `ceil(log2(µs) × 8) − 1`, as the monitor counts them.
+fn histogram(millis: &[i64]) -> String {
+    let mut buckets = std::collections::BTreeMap::<i64, i64>::new();
+    for value in millis {
+        #[expect(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            reason = "small test durations"
+        )]
+        let bucket = (((value * 1000) as f64).log2() * 8.0).ceil() as i64 - 1;
+        *buckets.entry(bucket).or_default() += 1;
+    }
+    buckets
+        .iter()
+        .map(|(bucket, count)| format!("{bucket}:{count}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}

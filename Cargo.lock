@@ -1993,6 +1993,7 @@ name = "laravel-rust-monitor"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "serde",
  "sha2",
  "tokio",
 ]

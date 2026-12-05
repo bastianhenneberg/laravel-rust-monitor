@@ -8,9 +8,83 @@ use laravel::db::{self, Condition, col};
 use laravel::time::Timestamp;
 
 use crate::Monitor;
+use crate::compaction;
+use crate::issue::{self, Issue};
+use crate::switch;
 
 /// How many rows one delete removes, so that pruning a big table never holds a long lock.
 const PRUNE_BATCH: u64 = 1000;
+
+/// Switch the monitor on in every process: it counts and mails from its next tick on, within seconds.
+#[command("monitor:enable")]
+pub async fn enable(console: &mut Console) -> laravel::Result<()> {
+    switch::activate().await?;
+    console.success("The monitor is on.");
+    Ok(())
+}
+
+/// Switch the monitor off in every process: it counts and mails nothing; what it stored stays.
+#[command("monitor:disable")]
+pub async fn disable(console: &mut Console) -> laravel::Result<()> {
+    switch::deactivate().await?;
+    console.success("The monitor is off.");
+    Ok(())
+}
+
+/// List the open error groups, those that failed last first.
+#[command("monitor:issues")]
+pub async fn issues(
+    /// How many to show.
+    #[arg(long, default_value_t = 25)]
+    limit: u64,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let open = Issue::query()
+        .filter(Issue::resolved_at.is_null())
+        .order_by(Issue::last_seen_at.desc())
+        .limit(limit)
+        .get()
+        .await?;
+    console.table(
+        ["Id", "Last", "Times", "Where", "Error", "Code"],
+        open.iter().map(|issue| {
+            [
+                issue.id.to_string(),
+                issue.last_seen_at.to_string(),
+                issue.occurrences.to_string(),
+                issue.place(),
+                issue.exception_type.clone(),
+                issue.code_location.clone().unwrap_or_default(),
+            ]
+        }),
+    );
+    Ok(())
+}
+
+/// Mark an error group resolved; if it fails again, it is open again and announced again.
+#[command("monitor:resolve")]
+pub async fn resolve(
+    /// The group's id, as `monitor:issues` lists it.
+    id: i64,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let Some(found) = Issue::query().find(id).await? else {
+        console.error(format!("There is no error group {id}."));
+        return Ok(());
+    };
+    issue::resolved(found, None).await?;
+    console.success(format!("Error group {id} is resolved."));
+    Ok(())
+}
+
+/// Merge the time buckets of every hour that ended more than an hour ago into one row for each route and job, so
+/// that reports over days and weeks stay fast. Scheduled hourly by the monitor.
+#[command("monitor:compact")]
+pub async fn compact(console: &mut Console) -> laravel::Result<()> {
+    let compacted = compaction::compact_closed_hours().await?;
+    console.success(format!("Compacted {compacted} time buckets."));
+    Ok(())
+}
 
 /// Delete measurements and error history past the time the monitor keeps them. Scheduled daily by the monitor.
 #[command("monitor:prune")]

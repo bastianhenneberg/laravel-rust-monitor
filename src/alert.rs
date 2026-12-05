@@ -6,12 +6,12 @@ use std::fmt::Write as _;
 
 use laravel::cache;
 use laravel::db::{self, FromRow, col, values};
-use laravel::mail::{self, Address, Mailable, Message};
+use laravel::mail::{self, Mailable, Message};
+use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
-use laravel::time::ToSpan;
-use laravel::url;
 
 use crate::Monitor;
+use crate::http;
 use crate::recorder::{Fingerprint, Occurrences};
 use crate::viewer::MonitorViewer;
 
@@ -155,14 +155,13 @@ impl Mailable for IssueMail {
     }
 }
 
-/// Mails the groups that were just written and not announced yet, then the mail after the hour, if one is due.
+/// Mails the groups that were just written and not announced yet, then the mail after the hour, if one is due. The
+/// mails link to the monitor's pages where the application mounted [`routes`](crate::routes), and leave the link out
+/// where it didn't.
 pub(crate) async fn announce<U: MonitorViewer>(
     monitor: &Monitor,
     written: &HashMap<Fingerprint, Occurrences>,
-) -> laravel::Result<()>
-where
-    for<'a> Address: From<&'a U>,
-{
+) -> laravel::Result<()> {
     if monitor.recorder.settings().mail {
         announce_groups::<U>(monitor, written).await?;
         send_digest::<U>(monitor).await?;
@@ -173,10 +172,7 @@ where
 async fn announce_groups<U: MonitorViewer>(
     monitor: &Monitor,
     written: &HashMap<Fingerprint, Occurrences>,
-) -> laravel::Result<()>
-where
-    for<'a> Address: From<&'a U>,
-{
+) -> laravel::Result<()> {
     if written.is_empty() {
         return Ok(());
     }
@@ -217,7 +213,7 @@ where
         let back = u64::try_from(issue.occurrences).is_ok_and(|seen| seen > seen_now);
         for recipient in &recipients {
             let mail = recipient.speaking(async { issue_mail(recipient, &issue, back) }).await;
-            mail::to(recipient).queue(mail).await?;
+            mail::to(recipient.mail_address()).queue(mail).await?;
         }
     }
     Ok(())
@@ -232,10 +228,7 @@ pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
     Ok(marked == 1)
 }
 
-fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due, back: bool) -> IssueMail
-where
-    for<'a> Address: From<&'a U>,
-{
+fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due, back: bool) -> IssueMail {
     let origin = issue.origin();
     let subject = recipient.translate(if back {
         MailText::IssueBack { origin: origin.clone() }
@@ -251,17 +244,10 @@ where
     if let Some(location) = &issue.code_location {
         let _ = writeln!(body, "{}: {location}", recipient.translate(MailText::Code));
     }
-    let _ = write!(
-        body,
-        "\n{}: {}\n",
-        recipient.translate(MailText::Open),
-        issue_url(issue.id)
-    );
+    if let Ok(link) = route!(http::issue::<U>, issue.id) {
+        let _ = write!(body, "\n{}: {link}\n", recipient.translate(MailText::Open));
+    }
     IssueMail { subject, body }
-}
-
-fn issue_url(issue: i64) -> String {
-    url::to(&format!("/monitor/issues/{issue}"))
 }
 
 /// Counts a group that went over the hour's mails, under the hour, for the mail after it.
@@ -273,10 +259,7 @@ async fn hold_for_digest(monitor: &Monitor) -> laravel::Result<()> {
 }
 
 /// Once an hour with held groups is over, one process sends what all processes held in it.
-async fn send_digest<U: MonitorViewer>(monitor: &Monitor) -> laravel::Result<()>
-where
-    for<'a> Address: From<&'a U>,
-{
+async fn send_digest<U: MonitorViewer>(monitor: &Monitor) -> laravel::Result<()> {
     let hour = {
         let mut held = monitor.held_since();
         match *held {
@@ -297,18 +280,17 @@ where
     for recipient in &U::monitor_recipients().await? {
         let mail = recipient
             .speaking(async {
+                let mut body = format!("{}\n", recipient.translate(MailText::Explained));
+                if let Ok(link) = route!(http::issues::<U>) {
+                    let _ = write!(body, "\n{}: {link}\n", recipient.translate(MailText::Open));
+                }
                 IssueMail {
                     subject: recipient.translate(MailText::MoreIssues { count }),
-                    body: format!(
-                        "{}\n\n{}: {}\n",
-                        recipient.translate(MailText::Explained),
-                        recipient.translate(MailText::Open),
-                        url::to("/monitor")
-                    ),
+                    body,
                 }
             })
             .await;
-        mail::to(recipient).queue(mail).await?;
+        mail::to(recipient.mail_address()).queue(mail).await?;
     }
     Ok(())
 }
