@@ -761,6 +761,31 @@ async fn bucket_of(name: &str, hours_ago: i64, minute: i64) {
 }
 
 #[laravel::test(app = create)]
+async fn a_process_gone_quiet_is_counted_once_however_often_its_hour_is_compacted(app: Application) {
+    crate::activate().await.unwrap();
+    let monitor = app.resolve::<Monitor>().await;
+    let three_hours_ago = laravel::now().minus(3.hours()).timestamp();
+    for _ in 0..5 {
+        monitor.recorder.record_request(
+            &Method::GET,
+            "/users/{user}",
+            200,
+            Duration::from_millis(5),
+            three_hours_ago,
+        );
+    }
+
+    // Each tick writes while nothing more counts; the hour is compacted in between.
+    for _ in 0..3 {
+        crate::writer::write(&monitor).await.unwrap();
+        crate::compaction::compact_closed_hours().await.unwrap();
+    }
+
+    let counts: Vec<i64> = db::table("monitor_timings").pluck("count").await.unwrap();
+    assert_eq!(counts, [5]);
+}
+
+#[laravel::test(app = create)]
 async fn hours_well_over_are_compacted_into_a_row_for_each_route(app: Application) {
     for minute in [0, 10, 50] {
         bucket_of("GET /orders", 3, minute).await;

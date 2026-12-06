@@ -45,7 +45,7 @@ pub(crate) async fn write(monitor: &Monitor) -> laravel::Result<Window> {
         write_queries(monitor, &window).await
     })
     .await?;
-    monitor.recorder.forget(&window);
+    monitor.recorder.forget(&window, laravel::now().timestamp());
     if window.overflow > 0 {
         tracing::warn!(
             dropped = window.overflow,

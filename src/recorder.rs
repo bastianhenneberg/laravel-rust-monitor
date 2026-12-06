@@ -44,10 +44,12 @@ pub(crate) struct Window {
     pub(crate) buckets: BTreeMap<i64, Bucket>,
     pub(crate) issues: HashMap<Fingerprint, Occurrences>,
     pub(crate) overflow: u64,
+    /// The newest bucket as it was written last, kept while it may still count.
+    written: Option<(i64, Bucket)>,
 }
 
 /// One time bucket of one process: requests by method and route, jobs by name, slow queries by fingerprint.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Bucket {
     pub(crate) requests: HashMap<Method, HashMap<String, Timing>>,
     pub(crate) jobs: HashMap<String, Timing>,
@@ -267,19 +269,40 @@ impl Recorder {
         }
     }
 
-    /// A copy of the window to write; [`forget`](Self::forget) it once written.
+    /// A copy of the window to write, without the bucket kept from the last write while nothing more counted in it;
+    /// [`forget`](Self::forget) it once written.
     pub(crate) fn snapshot(&self) -> Window {
-        self.window().clone()
+        let mut copy = self.window().clone();
+        if let Some((at, as_written)) = copy.written.take()
+            && copy.buckets.get(&at) == Some(&as_written)
+        {
+            copy.buckets.remove(&at);
+        }
+        copy
     }
 
-    /// Drops what `written` held: its error counts, its overflow and every bucket but the newest it wrote, which may
-    /// have counted more while it was written, as a bucket's row is overwritten with its total each time.
-    pub(crate) fn forget(&self, written: &Window) {
-        let newest_written = written.buckets.keys().next_back().copied();
+    /// Drops what `written` held: its error counts, its overflow and its buckets, at `now`.
+    ///
+    /// The newest bucket stays while it is the current one or the one just before: a bucket's row is overwritten with
+    /// its total each time, and a request counted while the window was written may still have gone into it. After
+    /// that the row is final, and is not written again: once `monitor:compact` merged it, writing it again would count
+    /// it twice.
+    pub(crate) fn forget(&self, written: &Window, now: Timestamp) {
+        let open_since = bucket_of(now) - BUCKET_SECONDS;
         let mut window = self.window();
+        let earlier = window.written.take();
+        let earlier_at = earlier.as_ref().map(|(at, _)| *at);
+        let newest = written
+            .buckets
+            .last_key_value()
+            .map(|(at, bucket)| (*at, bucket.clone()))
+            .or(earlier)
+            .filter(|(at, _)| *at >= open_since);
+        let newest_at = newest.as_ref().map(|(at, _)| *at);
         window
             .buckets
-            .retain(|bucket, _| Some(*bucket) == newest_written || !written.buckets.contains_key(bucket));
+            .retain(|at, _| Some(*at) == newest_at || !(written.buckets.contains_key(at) || Some(*at) == earlier_at));
+        window.written = newest;
         for (fingerprint, done) in &written.issues {
             if let Some(occurrences) = window.issues.get_mut(fingerprint) {
                 occurrences.count = occurrences.count.saturating_sub(done.count);
@@ -499,7 +522,7 @@ mod tests {
         recorder.record_request(&Method::GET, "/", 200, Duration::from_millis(1), first);
         recorder.record_request(&Method::GET, "/", 200, Duration::from_millis(1), second);
 
-        recorder.forget(&written);
+        recorder.forget(&written, second);
 
         let window = recorder.snapshot();
         assert_eq!(window.buckets[&600].requests[&Method::GET]["/"].count, 2);
@@ -546,11 +569,32 @@ mod tests {
         let written = recorder.snapshot();
         recorder.record_failure("app::Error", None, "x", Place::Task { name: "nightly".into() }, AT);
 
-        recorder.forget(&written);
+        recorder.forget(&written, AT);
 
         let window = recorder.snapshot();
         assert_eq!(window.issues.values().map(|issue| issue.count).sum::<u64>(), 1);
-        assert_eq!(window.buckets.len(), 1);
+        // The newest bucket is kept, but not written again while nothing more counted in it.
+        assert!(window.buckets.is_empty());
+        assert_eq!(recorder.window().buckets.len(), 1);
+    }
+
+    #[test]
+    fn a_kept_bucket_is_written_again_only_when_it_counted_more_and_forgotten_once_closed() {
+        let recorder = recorder();
+        let at = |second| Timestamp::from_second(second).unwrap();
+        recorder.record_request(&Method::GET, "/", 200, Duration::from_millis(1), at(600));
+        let written = recorder.snapshot();
+        recorder.forget(&written, at(610));
+
+        recorder.record_request(&Method::GET, "/", 200, Duration::from_millis(1), at(620));
+        let again = recorder.snapshot();
+        assert_eq!(again.buckets[&600].requests[&Method::GET]["/"].count, 2);
+        recorder.forget(&again, at(1200));
+        assert!(recorder.snapshot().buckets.is_empty());
+
+        // Two buckets on, it is closed: nothing keeps it any longer.
+        recorder.forget(&recorder.snapshot(), at(1800));
+        assert!(recorder.window().buckets.is_empty());
     }
 
     /// What a hook costs, in a release build: `cargo test --release --features laravel-rust/database-postgres --

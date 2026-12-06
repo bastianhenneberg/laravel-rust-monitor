@@ -200,20 +200,23 @@ fn masked_url(word: &str) -> Option<String> {
     Some(masked)
 }
 
-/// An absolute file path as `?` with its extension, such as `?.csv`: its folders name people and customers.
+/// A file path as `?` with its extension, such as `?.csv`: its folders name people and customers. Absolute paths,
+/// paths from the home folder or the current one, and relative paths that are clearly paths: three parts or more, or
+/// a file with an extension. Two parts without one, such as `text/html` or `and/or`, stay.
 fn masked_path(word: &str) -> Option<String> {
     let path = word.trim_end_matches([',', ';', ')', ']', '.', ':']);
-    let absolute = path.starts_with('/')
-        || path.starts_with("~/")
-        || path.get(1..3).is_some_and(|drive| drive == ":\\" || drive == ":/");
-    if !absolute || path.split(['/', '\\']).filter(|part| !part.is_empty()).count() < 2 {
-        return None;
-    }
+    let parts = path.split(['/', '\\']).filter(|part| !part.is_empty()).count();
     let file = path.rsplit(['/', '\\']).next().unwrap_or_default();
     let extension = file
         .rsplit_once('.')
         .map(|(_, extension)| extension)
-        .filter(|extension| extension.chars().all(char::is_alphanumeric));
+        .filter(|extension| !extension.is_empty() && extension.chars().all(char::is_alphanumeric));
+    let anchored =
+        path.starts_with(['/', '.', '~']) || path.get(1..3).is_some_and(|drive| drive == ":\\" || drive == ":/");
+    let relative = path.contains(['/', '\\']) && (parts >= 3 || extension.is_some());
+    if parts < 2 || !(anchored || relative) {
+        return None;
+    }
     let mut masked = extension.map_or_else(|| "?".to_owned(), |extension| format!("?.{extension}"));
     masked.push_str(&word[path.len()..]);
     Some(masked)
@@ -439,6 +442,15 @@ mod tests {
             "cannot open ?, retrying"
         );
         assert_eq!(message("route /users/{user} failed"), "route ? failed");
+        assert_eq!(
+            message("cannot read ./storage/app/kunde-mueller/x.pdf"),
+            "cannot read ?.pdf"
+        );
+        assert_eq!(message("missing storage/kunde-mueller.pdf"), "missing ?.pdf");
+        assert_eq!(
+            message("expected text/html and/or json"),
+            "expected text/html and/or json"
+        );
     }
 
     #[test]

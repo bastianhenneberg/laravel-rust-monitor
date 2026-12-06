@@ -38,10 +38,12 @@ All notable changes to this crate are documented here. The format follows
   routes on two processes.
 - `monitor:issues`, `monitor:resolve`, `monitor:enable` and `monitor:disable` on the console.
 - Each write is one transaction: a write that fails counts nothing twice. Names longer than their columns are cut.
+  A process writes a time bucket again only while it may still count, so a process gone quiet isn't counted twice
+  once its hour is compacted.
 - An error group is the place in the code it fails at; its type is shown, spelled as `std::…`, and only tells groups
   apart where the error names no place.
-- URLs in messages keep their scheme, host and path shape and lose their query; file paths keep only their
-  extension; a secret after its name and a lone `=` or `:` is masked, and so are long tokens without digits.
+- URLs in messages keep their scheme, host and path shape and lose their query; file paths, relative ones included,
+  keep only their extension; a secret after its name and a lone `=` or `:` is masked, and so are long tokens without digits.
 - The mail on a group that came back says so from what is stored, not from what one process saw.
 - Works on PostgreSQL, MySQL and SQLite: the tests run on all three, MySQL as 8.4. MariaDB has its own SQL where it
   differs, but no tests yet.
