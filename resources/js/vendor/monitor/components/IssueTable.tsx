@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { Path } from './Path';
 
 import { Badge } from '@/components/ui/badge';
 
@@ -52,12 +53,8 @@ export function IssueTable({
                     header: t('monitor.columns.place'),
                     cell: (row) => (
                         <div className="grid gap-1">
-                            <span className="font-mono text-xs wrap-anywhere">{row.place}</span>
-                            {row.code_location && (
-                                <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
-                                    {row.code_location}
-                                </span>
-                            )}
+                            <Path>{row.place}</Path>
+                            {row.code_location && <Path muted>{row.code_location}</Path>}
                         </div>
                     ),
                     showFrom: 'md',

@@ -1,4 +1,5 @@
 import { duration, count } from '../format';
+import { Path } from './Path';
 import { useTranslation } from '../i18n';
 import { DEFAULT_PERIOD, type MonitorReportQuery, type MonitorTiming } from '../types';
 import { useDataTable } from '../ui';
@@ -37,7 +38,7 @@ export function TimingTable({
                 {
                     id: 'name',
                     header: name,
-                    cell: (row) => <span className="font-mono text-xs wrap-anywhere">{row.name}</span>,
+                    cell: (row) => <Path>{row.name}</Path>,
                 },
                 {
                     id: 'count',

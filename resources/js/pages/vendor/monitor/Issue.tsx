@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 import { HourChart } from '../../../vendor/monitor/components/HourChart';
+import { Path } from '../../../vendor/monitor/components/Path';
 import { count, moment } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, Section, Stat } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
@@ -85,8 +86,8 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
                     {issue.message}
                 </pre>
                 {issue.code_location && (
-                    <p className="font-mono text-xs wrap-anywhere text-muted-foreground">
-                        {t('monitor.columns.location')}: {issue.code_location}
+                    <p className="font-mono text-xs text-muted-foreground">
+                        {t('monitor.columns.location')}: <Path muted>{issue.code_location}</Path>
                     </p>
                 )}
             </Section>

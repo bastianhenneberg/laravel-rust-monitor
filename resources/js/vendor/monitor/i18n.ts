@@ -26,7 +26,7 @@ const en = {
     'monitor.overview.requests': 'Requests',
     'monitor.overview.failed': ':rate failed',
     'monitor.overview.p95': 'Response time (p95)',
-    'monitor.overview.p95_hint': '95 % of requests were faster',
+    'monitor.overview.p95_hint': '95\u202f% of requests were faster',
     'monitor.overview.slowest': 'Slowest pages',
     'monitor.overview.no_requests': 'No requests in this period.',
     'monitor.columns.route': 'Page',
@@ -68,7 +68,7 @@ const en = {
     'monitor.issue.history_hint': 'Failures per hour.',
     'monitor.issue.history_label': 'Failures per hour over the last 7 days: :count altogether.',
     'monitor.issue.now': 'Now',
-    'monitor.routes.hint': 'Each page with its response times. Times are within 4.5 % of the exact value.',
+    'monitor.routes.hint': 'Each page with its response times. Times are within 4.5\u202f% of the exact value.',
     'monitor.routes.empty': 'No requests in this period.',
     'monitor.queries.hint':
         'Queries that took longer than their threshold, by their shape, the longest altogether first.',
@@ -102,7 +102,7 @@ const de: Record<MessageKey, string> = {
     'monitor.overview.requests': 'Anfragen',
     'monitor.overview.failed': ':rate fehlgeschlagen',
     'monitor.overview.p95': 'Antwortzeit (p95)',
-    'monitor.overview.p95_hint': '95 % der Anfragen waren schneller',
+    'monitor.overview.p95_hint': '95\u202f% der Anfragen waren schneller',
     'monitor.overview.slowest': 'Langsamste Seiten',
     'monitor.overview.no_requests': 'Keine Anfragen in diesem Zeitraum.',
     'monitor.columns.route': 'Seite',
@@ -146,7 +146,7 @@ const de: Record<MessageKey, string> = {
     'monitor.issue.history_label': 'Fehlschläge je Stunde in den letzten 7 Tagen: insgesamt :count.',
     'monitor.issue.now': 'Jetzt',
     'monitor.routes.hint':
-        'Jede Seite mit ihren Antwortzeiten. Die Zeiten liegen höchstens 4,5 % neben dem genauen Wert.',
+        'Jede Seite mit ihren Antwortzeiten. Die Zeiten liegen höchstens 4,5\u202f% neben dem genauen Wert.',
     'monitor.routes.empty': 'Keine Anfragen in diesem Zeitraum.',
     'monitor.queries.hint':
         'Abfragen, die länger als ihre Schwelle brauchten, nach ihrer Form, die insgesamt längsten zuerst.',

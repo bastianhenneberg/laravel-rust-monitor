@@ -1,6 +1,7 @@
 import { setLayoutProps, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 
+import { Path } from '../../../vendor/monitor/components/Path';
 import { count, duration, withQuery } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, PeriodChoice } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
@@ -49,9 +50,7 @@ export default function Queries({ queries, query, links }: QueriesProps) {
                         cell: (row) => (
                             <div className="grid min-w-0 gap-1">
                                 <code className="line-clamp-3 font-mono text-xs wrap-anywhere">{row.sql}</code>
-                                <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
-                                    {row.code_location}
-                                </span>
+                                <Path muted>{row.code_location}</Path>
                             </div>
                         ),
                     },
