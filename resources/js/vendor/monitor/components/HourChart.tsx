@@ -1,0 +1,44 @@
+import { useTranslation } from '../i18n';
+
+const HOUR = 3_600_000;
+const HOURS = 7 * 24;
+const HEIGHT = 48;
+
+/** The failures of a group by the hour over the last seven days, as bars: no chart library for one row of bars. */
+export function HourChart({ hours, now = Date.now() }: { hours: { hour: string; count: number }[]; now?: number }) {
+    const { t } = useTranslation();
+    const first = Math.floor(now / HOUR) - HOURS + 1;
+    const counts = Array.from({ length: HOURS }, () => 0);
+    for (const { hour, count } of hours) {
+        const slot = Math.floor(Date.parse(hour) / HOUR) - first;
+        if (slot >= 0 && slot < HOURS) {
+            counts[slot] += count;
+        }
+    }
+    const highest = Math.max(1, ...counts);
+    const total = counts.reduce((sum, count) => sum + count, 0);
+
+    return (
+        <svg
+            role="img"
+            aria-label={t('monitor.issue.history_label', { count: total })}
+            viewBox={`0 0 ${HOURS} ${HEIGHT}`}
+            preserveAspectRatio="none"
+            className="h-24 w-full text-primary"
+        >
+            <line x1={0} x2={HOURS} y1={HEIGHT - 0.25} y2={HEIGHT - 0.25} className="stroke-border" strokeWidth={0.5} />
+            {counts.map((count, slot) =>
+                count === 0 ? null : (
+                    <rect
+                        key={slot}
+                        x={slot + 0.1}
+                        width={0.8}
+                        y={HEIGHT - Math.max(1, (count / highest) * HEIGHT)}
+                        height={Math.max(1, (count / highest) * HEIGHT)}
+                        fill="currentColor"
+                    />
+                ),
+            )}
+        </svg>
+    );
+}

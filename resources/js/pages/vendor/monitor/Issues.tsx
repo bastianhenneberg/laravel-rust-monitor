@@ -1,0 +1,72 @@
+import { setLayoutProps, usePage } from '@inertiajs/react';
+import { useEffect } from 'react';
+
+import { IssueTable } from '../../../vendor/monitor/components/IssueTable';
+import { withQuery } from '../../../vendor/monitor/format';
+import { Choice, MonitorTabs, PageHeader } from '../../../vendor/monitor/frame';
+import { useTranslation } from '../../../vendor/monitor/i18n';
+import {
+    type IssueKind,
+    type IssueStatus,
+    type MonitorLinks,
+    type MonitorListedIssue,
+} from '../../../vendor/monitor/types';
+import { type MonitorTableProps } from '../../../vendor/monitor/ui';
+
+interface IssuesProps {
+    issues: MonitorListedIssue[];
+    pages: NonNullable<MonitorTableProps<MonitorListedIssue>['pages']>;
+    query: { status: IssueStatus; kind: IssueKind | null };
+    statuses: IssueStatus[];
+    kinds: IssueKind[];
+    links: MonitorLinks;
+}
+
+export default function Issues({ issues, pages, query, statuses, kinds, links }: IssuesProps) {
+    const { t } = useTranslation();
+    const { url } = usePage();
+    const title = t('monitor.tabs.issues');
+
+    useEffect(() => {
+        setLayoutProps({
+            breadcrumbs: [
+                { title: t('monitor.title'), href: links.overview },
+                { title, href: url },
+            ],
+        });
+    }, [t, title, url, links.overview]);
+
+    return (
+        <div className="grid gap-6">
+            <PageHeader
+                title={title}
+                description={t('monitor.description')}
+                actions={
+                    <Choice
+                        label={t('monitor.statuses.label')}
+                        options={statuses.map((status) => ({ value: status, label: t(`monitor.statuses.${status}`) }))}
+                        chosen={query.status}
+                        href={(status) => withQuery(links.issues, { status, kind: query.kind })}
+                    />
+                }
+            />
+            <MonitorTabs links={links} current="issues" />
+            <IssueTable
+                id="monitor-issues"
+                label={title}
+                rows={issues}
+                empty={t('monitor.issues.empty')}
+                query={query}
+                pages={pages}
+                filters={[
+                    {
+                        kind: 'select',
+                        name: 'kind',
+                        label: t('monitor.columns.kind'),
+                        options: kinds.map((kind) => ({ value: kind, label: t(`monitor.kinds.${kind}`) })),
+                    },
+                ]}
+            />
+        </div>
+    );
+}

@@ -1,0 +1,88 @@
+import { duration, count } from '../format';
+import { useTranslation } from '../i18n';
+import { type MonitorTiming } from '../types';
+import { type MonitorTableProps, useDataTable } from '../ui';
+
+/** Routes or jobs with their run times; sortable by the server where `query` says how it sorted. */
+export function TimingTable({
+    id,
+    label,
+    name,
+    rows,
+    empty,
+    query,
+}: {
+    id: string;
+    label: string;
+    /** The header of the first column: a page or a job. */
+    name: string;
+    rows: MonitorTiming[];
+    empty: string;
+    query?: MonitorTableProps<MonitorTiming>['query'];
+}) {
+    const { t, locale } = useTranslation();
+    const DataTable = useDataTable();
+    const sortable = query ? ('desc-first' as const) : undefined;
+
+    return (
+        <DataTable
+            id={id}
+            label={label}
+            rows={rows}
+            rowKey={(row) => row.name}
+            empty={empty}
+            query={query}
+            columns={[
+                {
+                    id: 'name',
+                    header: name,
+                    cell: (row) => <span className="font-mono text-xs break-all">{row.name}</span>,
+                },
+                {
+                    id: 'count',
+                    header: t('monitor.columns.count'),
+                    cell: (row) => count(locale, row.count),
+                    sortable,
+                    className: 'text-right tabular-nums',
+                },
+                {
+                    id: 'failures',
+                    header: t('monitor.columns.failures'),
+                    cell: (row) => count(locale, row.failures),
+                    sortable,
+                    showFrom: 'sm',
+                    className: 'text-right tabular-nums',
+                },
+                {
+                    id: 'p50',
+                    header: t('monitor.columns.p50'),
+                    cell: (row) => duration(locale, row.p50_ms),
+                    showFrom: 'lg',
+                    className: 'text-right tabular-nums',
+                },
+                {
+                    id: 'p95',
+                    header: t('monitor.columns.p95'),
+                    cell: (row) => duration(locale, row.p95_ms),
+                    sortable,
+                    className: 'text-right tabular-nums',
+                },
+                {
+                    id: 'p99',
+                    header: t('monitor.columns.p99'),
+                    cell: (row) => duration(locale, row.p99_ms),
+                    sortable,
+                    showFrom: 'md',
+                    className: 'text-right tabular-nums',
+                },
+                {
+                    id: 'max',
+                    header: t('monitor.columns.max'),
+                    cell: (row) => duration(locale, row.max_ms),
+                    showFrom: 'lg',
+                    className: 'text-right tabular-nums',
+                },
+            ]}
+        />
+    );
+}

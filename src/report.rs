@@ -23,6 +23,7 @@ const LIST_LENGTH: usize = 50;
 const SLOWEST: usize = 5;
 
 /// How far back a report looks.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorPeriod"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum Period {
@@ -54,11 +55,26 @@ impl Period {
 pub struct ReportFilter {
     /// How far back; the last 24 hours unless asked.
     pub period: Option<Period>,
-    /// What the slowest come first by; the 95th percentile unless asked.
+    /// What the list is sorted by; the 95th percentile unless asked.
     pub sort: Option<TimingSort>,
+    /// Which way; the largest first unless asked.
+    pub direction: Option<Direction>,
 }
 
-/// What a list of routes or jobs is sorted by, the largest first.
+/// Which way a list is sorted.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorDirection"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    /// The smallest first.
+    Asc,
+    /// The largest first.
+    #[default]
+    Desc,
+}
+
+/// What a list of routes or jobs is sorted by.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorTimingSort"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum TimingSort {
@@ -74,6 +90,7 @@ pub enum TimingSort {
 }
 
 /// A route or a job over a period. Durations are in milliseconds, percentiles within 4.5 % of the exact value.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorTiming"))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct TimingSummary {
     /// The method and route pattern, such as `GET /users/{user}`, or the job's name.
@@ -95,6 +112,7 @@ pub struct TimingSummary {
 }
 
 /// A slow query over a period, by its shape.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorSlowQuery"))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct QuerySummary {
     /// The connection it ran on.
@@ -112,6 +130,7 @@ pub struct QuerySummary {
 }
 
 /// The monitor's front page.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorOverview"))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Overview {
     /// The period it covers.
@@ -131,6 +150,7 @@ pub struct Overview {
 }
 
 /// Jobs over a period: their timings, and the groups of jobs that failed and nobody resolved.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorJobsReport"))]
 #[derive(Debug, Serialize)]
 pub struct JobsReport {
     /// Each job that ran.
@@ -179,7 +199,7 @@ pub async fn overview<U: MonitorViewer>(viewer: &U, period: Period) -> laravel::
     })
 }
 
-/// The routes within the period, sorted as `filter` asks, at most 50.
+/// The routes within the period, sorted as `filter` asks, at most 50: the first 50 in that order.
 ///
 /// # Errors
 ///
@@ -187,7 +207,7 @@ pub async fn overview<U: MonitorViewer>(viewer: &U, period: Period) -> laravel::
 pub async fn routes<U: MonitorViewer>(viewer: &U, filter: &ReportFilter) -> laravel::Result<Vec<TimingSummary>> {
     allowed(viewer).await?;
     let mut routes = summaries(timings("request", filter.period.unwrap_or_default().since()).await?);
-    sort(&mut routes, filter.sort.unwrap_or_default());
+    sort_as_asked(&mut routes, filter);
     routes.truncate(LIST_LENGTH);
     Ok(routes)
 }
@@ -210,7 +230,7 @@ pub async fn queries<U: MonitorViewer>(viewer: &U, period: Period) -> laravel::R
 pub async fn jobs<U: MonitorViewer>(viewer: &U, filter: &ReportFilter) -> laravel::Result<JobsReport> {
     allowed(viewer).await?;
     let mut jobs = summaries(timings("job", filter.period.unwrap_or_default().since()).await?);
-    sort(&mut jobs, filter.sort.unwrap_or_default());
+    sort_as_asked(&mut jobs, filter);
     jobs.truncate(LIST_LENGTH);
     let failing = Issue::query()
         .filter(Issue::kind.eq(IssueKind::Job) & Issue::resolved_at.is_null())
@@ -309,6 +329,14 @@ fn summaries(rows: Vec<TimingRow>) -> Vec<TimingSummary> {
         .collect()
 }
 
+fn sort_as_asked(timings: &mut [TimingSummary], filter: &ReportFilter) {
+    sort(timings, filter.sort.unwrap_or_default());
+    if filter.direction == Some(Direction::Asc) {
+        timings.reverse();
+    }
+}
+
+/// The largest first.
 fn sort(timings: &mut [TimingSummary], by: TimingSort) {
     match by {
         TimingSort::P95 => timings.sort_by(|a, b| b.p95_ms.total_cmp(&a.p95_ms)),

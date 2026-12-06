@@ -1,0 +1,99 @@
+import { router, setLayoutProps, usePage } from '@inertiajs/react';
+import { useEffect, useState } from 'react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+
+import { HourChart } from '../../../vendor/monitor/components/HourChart';
+import { count, moment } from '../../../vendor/monitor/format';
+import { MonitorTabs, PageHeader, Section, Stat } from '../../../vendor/monitor/frame';
+import { useTranslation } from '../../../vendor/monitor/i18n';
+import { type MonitorIssue, type MonitorLinks } from '../../../vendor/monitor/types';
+
+interface IssueProps {
+    issue: MonitorIssue;
+    place: string;
+    state: { status: 'open' } | { status: 'resolved'; at: string; by: number | null };
+    hours: { hour: string; count: number }[];
+    /** Resolved with `POST`, opened again with `DELETE`. */
+    resolution: string;
+    links: MonitorLinks;
+}
+
+export default function Issue({ issue, place, state, hours, resolution, links }: IssueProps) {
+    const { t, locale } = useTranslation();
+    const { url } = usePage();
+    const [processing, setProcessing] = useState(false);
+    const title = issue.exception_type;
+    const resolved = state.status === 'resolved';
+
+    useEffect(() => {
+        setLayoutProps({
+            breadcrumbs: [
+                { title: t('monitor.title'), href: links.overview },
+                { title: t('monitor.tabs.issues'), href: links.issues },
+                { title, href: url },
+            ],
+        });
+    }, [t, title, url, links.overview, links.issues]);
+
+    const change = () => {
+        const options = {
+            preserveScroll: true,
+            onStart: () => setProcessing(true),
+            onFinish: () => setProcessing(false),
+        };
+        if (resolved) {
+            router.delete(resolution, options);
+        } else {
+            router.post(resolution, {}, options);
+        }
+    };
+
+    return (
+        <div className="grid gap-6">
+            <PageHeader
+                title={title}
+                description={place}
+                actions={
+                    <>
+                        <Badge variant={resolved ? 'secondary' : 'destructive'}>
+                            {t(resolved ? 'monitor.statuses.resolved' : 'monitor.statuses.open')}
+                        </Badge>
+                        <Button variant={resolved ? 'outline' : 'default'} disabled={processing} onClick={change}>
+                            {t(resolved ? 'monitor.issue.reopen' : 'monitor.issue.resolve')}
+                        </Button>
+                    </>
+                }
+            />
+            <MonitorTabs links={links} current="issues" />
+
+            {state.status === 'resolved' && (
+                <p className="text-sm text-muted-foreground">
+                    {t('monitor.issue.resolved_at', { date: moment(locale, state.at) })}
+                </p>
+            )}
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Stat label={t('monitor.issue.occurrences')} value={count(locale, issue.occurrences)} />
+                <Stat label={t('monitor.issue.first_seen')} value={moment(locale, issue.first_seen_at)} />
+                <Stat label={t('monitor.issue.last_seen')} value={moment(locale, issue.last_seen_at)} />
+            </div>
+
+            <Section title={t('monitor.issue.message')} description={t('monitor.issue.message_hint')}>
+                <pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-xs whitespace-pre-wrap break-all">
+                    {issue.message}
+                </pre>
+                {issue.code_location && (
+                    <p className="font-mono text-xs break-all text-muted-foreground">
+                        {t('monitor.columns.location')}: {issue.code_location}
+                    </p>
+                )}
+            </Section>
+
+            <Section title={t('monitor.issue.history')} description={t('monitor.issue.history_hint')}>
+                <HourChart hours={hours} />
+            </Section>
+        </div>
+    );
+}

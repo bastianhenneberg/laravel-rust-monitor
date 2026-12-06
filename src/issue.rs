@@ -17,6 +17,7 @@ const PER_PAGE: u64 = 25;
 const HISTORY_HOURS: i64 = 7 * 24;
 
 /// Where an error group fails.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorIssueKind"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueKind {
@@ -29,6 +30,7 @@ pub enum IssueKind {
 }
 
 /// One place in the code that fails, as the monitor keeps it.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorIssue"))]
 #[model(table = "monitor_issues")]
 pub struct Issue {
     /// Its key.
@@ -50,9 +52,12 @@ pub struct Issue {
     /// How often it failed.
     pub occurrences: i64,
     /// When it failed first.
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     pub first_seen_at: Timestamp,
     /// When it failed last.
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     pub last_seen_at: Timestamp,
+    #[cfg_attr(feature = "typescript", ts(as = "Option<String>"))]
     resolved_at: Option<Timestamp>,
     resolved_by: Option<i64>,
     #[serde(skip)]
@@ -62,6 +67,7 @@ pub struct Issue {
 }
 
 /// Whether an error group still needs someone.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorIssueState"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum IssueState {
@@ -70,6 +76,7 @@ pub enum IssueState {
     /// Resolved, and it didn't come back.
     Resolved {
         /// When.
+        #[cfg_attr(feature = "typescript", ts(as = "String"))]
         at: Timestamp,
         /// Who, by their key; none when it was resolved on the console.
         by: Option<i64>,
@@ -100,6 +107,7 @@ impl Issue {
 }
 
 /// Which error groups a list shows.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorIssueStatus"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueStatus {
@@ -126,6 +134,7 @@ pub struct IssueFilter {
 }
 
 /// A group with its failures by the hour over the last seven days, oldest first.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorIssueDetail"))]
 #[derive(Debug, Serialize)]
 pub struct IssueDetail {
     /// The group.
@@ -137,9 +146,11 @@ pub struct IssueDetail {
 }
 
 /// How often a group failed in one hour.
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorIssueHour"))]
 #[derive(Debug, Serialize, FromRow)]
 pub struct IssueHour {
     /// The start of the hour.
+    #[cfg_attr(feature = "typescript", ts(as = "String"))]
     pub hour: Timestamp,
     /// How often.
     pub count: i64,

@@ -1,0 +1,81 @@
+import { Link } from '@inertiajs/react';
+
+import { Badge } from '@/components/ui/badge';
+
+import { count, moment } from '../format';
+import { useTranslation } from '../i18n';
+import { type MonitorListedIssue } from '../types';
+import { type MonitorTableProps, useDataTable } from '../ui';
+
+/** Error groups, each linking to its page. */
+export function IssueTable({
+    id,
+    label,
+    rows,
+    empty,
+    ...table
+}: Pick<
+    MonitorTableProps<MonitorListedIssue>,
+    'id' | 'label' | 'rows' | 'empty' | 'query' | 'pages' | 'filters' | 'actions'
+>) {
+    const { t, locale } = useTranslation();
+    const DataTable = useDataTable();
+
+    return (
+        <DataTable
+            {...table}
+            id={id}
+            label={label}
+            rows={rows}
+            rowKey={(row) => row.id}
+            empty={empty}
+            columns={[
+                {
+                    id: 'error',
+                    header: t('monitor.columns.error'),
+                    cell: (row) => (
+                        <div className="grid min-w-0 gap-1">
+                            <Link href={row.href} className="font-medium break-all underline-offset-4 hover:underline">
+                                {row.exception_type}
+                            </Link>
+                            <span className="line-clamp-2 text-xs break-all text-muted-foreground">{row.message}</span>
+                        </div>
+                    ),
+                },
+                {
+                    id: 'place',
+                    header: t('monitor.columns.place'),
+                    cell: (row) => (
+                        <div className="grid gap-1">
+                            <span className="font-mono text-xs break-all">{row.place}</span>
+                            {row.code_location && (
+                                <span className="font-mono text-xs break-all text-muted-foreground">
+                                    {row.code_location}
+                                </span>
+                            )}
+                        </div>
+                    ),
+                    showFrom: 'md',
+                },
+                {
+                    id: 'kind',
+                    header: t('monitor.columns.kind'),
+                    cell: (row) => <Badge variant="outline">{t(`monitor.kinds.${row.kind}`)}</Badge>,
+                    showFrom: 'lg',
+                },
+                {
+                    id: 'occurrences',
+                    header: t('monitor.columns.occurrences'),
+                    cell: (row) => count(locale, row.occurrences),
+                    className: 'text-right tabular-nums',
+                },
+                {
+                    id: 'last_seen',
+                    header: t('monitor.columns.last_seen'),
+                    cell: (row) => moment(locale, row.last_seen_at),
+                    showFrom: 'sm',
+                },
+            ]}
+        />
+    );
+}

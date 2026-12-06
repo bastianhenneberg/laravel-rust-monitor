@@ -1,13 +1,20 @@
 //! A small application with the monitor, its pages under `/admin`, and accounts of which administrators may look.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::db::{self, values};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
+#[cfg(feature = "ui")]
+use laravel::inertia;
 use laravel::mail::Address;
 use laravel::model::{self, create, model};
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+#[cfg(feature = "ui")]
+use laravel::view::Html;
 
 use laravel_rust_monitor::{MailText, MonitorServiceProvider, MonitorViewer};
 
@@ -81,12 +88,35 @@ pub fn configure() -> ApplicationBuilder {
                 route.prefix("/admin").group(laravel_rust_monitor::routes::<User>);
             });
         })
+        .with_middleware(|middleware, _| {
+            #[cfg(feature = "ui")]
+            middleware.web(|web| {
+                web.append(inertia::middleware(Pages));
+            });
+            #[cfg(not(feature = "ui"))]
+            let _ = middleware;
+        })
         .with_envs([
             ("CACHE_STORE", "database"),
             ("MAIL_MAILER", "log"),
             ("SESSION_DRIVER", "memory"),
         ])
         .refresh_database()
+}
+
+/// The page around the monitor's pages, as small as Inertia lets it be.
+#[cfg(feature = "ui")]
+pub struct Pages;
+
+#[cfg(feature = "ui")]
+impl inertia::Middleware for Pages {
+    fn root_view(&self, page: &inertia::RootPage<'_>) -> laravel::Result<Html> {
+        Ok(Html::raw(format!(
+            "<html><head>{}</head><body>{}</body></html>",
+            page.head(),
+            page.body()
+        )))
+    }
 }
 
 pub fn create() -> Application {
@@ -156,4 +186,14 @@ fn histogram(millis: &[i64]) -> String {
         .map(|(bucket, count)| format!("{bucket}:{count}"))
         .collect::<Vec<_>>()
         .join(",")
+}
+
+/// Counts the queries from now on.
+pub fn counting_queries() -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    count
 }

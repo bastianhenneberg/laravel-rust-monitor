@@ -1,19 +1,9 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 use laravel::db;
 use laravel::testing::prelude::*;
 
-use crate::common::{self, User, issue, timing};
-
-fn counting_queries() -> Arc<AtomicUsize> {
-    let count = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&count);
-    db::listen(move |_| {
-        counter.fetch_add(1, Ordering::SeqCst);
-    });
-    count
-}
+use crate::common::{self, User, counting_queries, issue, timing};
 
 #[laravel::test(app = common::create)]
 async fn the_overview_adds_up_every_process_and_names_the_slowest(app: Application) -> laravel::Result<()> {

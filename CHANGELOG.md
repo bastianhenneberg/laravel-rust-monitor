@@ -45,6 +45,15 @@ All notable changes to this crate are documented here. The format follows
 - The mail on a group that came back says so from what is stored, not from what one process saw.
 - Works on PostgreSQL, MySQL and SQLite: the tests run on all three, MySQL as 8.4. MariaDB has its own SQL where it
   differs, but no tests yet.
+- The `ui` feature: the monitor's pages for a browser, rendered with Inertia, which `laravel monitor:ui` writes into
+  `resources/js/pages/vendor/monitor` and `resources/js/vendor/monitor`, and `assert_ui_current` for a test that fails
+  until it ran after an update. An overview with four figures and the slowest pages, the error groups with an hourly
+  history over seven days, and slow pages, slow queries and jobs over the last hour, day or week, in English and
+  German. Resolving and opening a group again leads back with a toast. A client that asks for JSON still gets JSON.
+  Each page asks the database at most twice.
+- Routes and jobs are sorted either way with `direction=asc` or `desc`.
+- The `typescript` feature: `ts_rs::TS` for the types the pages show, named `MonitorIssue`, `MonitorTiming`,
+  `MonitorSlowQuery`, `MonitorOverview` and so on.
 
 ### Known limits
 

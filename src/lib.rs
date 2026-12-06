@@ -41,6 +41,8 @@ mod settings;
 mod switch;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "ui")]
+mod ui;
 mod viewer;
 mod writer;
 
@@ -62,6 +64,8 @@ use laravel::time::ExactDuration;
 pub use alert::MailText;
 pub use health::{HealthSnapshot, snapshot};
 pub use switch::{activate, deactivate, is_active, recording};
+#[cfg(feature = "ui")]
+pub use ui::assert_ui_current;
 pub use viewer::MonitorViewer;
 
 use crate::recorder::Recorder;

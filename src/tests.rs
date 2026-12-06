@@ -1058,7 +1058,7 @@ async fn reports_over_two_weeks_of_measurements() {
     ] {
         let filter = crate::report::ReportFilter {
             period: Some(period),
-            sort: None,
+            ..Default::default()
         };
         let started = Instant::now();
         let routes = crate::report::routes(&admin, &filter).await.unwrap();
