@@ -70,9 +70,14 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
         }
         // Arguments that would be refused tell no more: the right comes first...
         for (tool, arguments) in [
-            ("monitor_issue_resolve", json!({ "id": "x" })),
             ("monitor_overview", json!({ "period": "year" })),
             ("monitor_issues_list", json!({ "page": 0 })),
+            ("monitor_issue_show", json!({ "id": "x" })),
+            ("monitor_issue_resolve", json!({ "id": "x" })),
+            ("monitor_issue_reopen", json!({})),
+            ("monitor_slow_routes", json!({ "sort": "median" })),
+            ("monitor_slow_queries", json!({ "period": "year" })),
+            ("monitor_jobs", json!({ "direction": "up" })),
         ] {
             let refused = call(&app, &token, tool, arguments).await;
             assert_eq!(refused["content"][0]["text"], json!(NOT_FOUND), "{tool}");
