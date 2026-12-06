@@ -3,15 +3,34 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import { Path } from '../../vendor/monitor/components/Path';
 
+/** The pieces a narrow screen may put on lines of their own: the text between the `<wbr>`s. */
+function lines(container: HTMLElement): string[] {
+    const pieces = [''];
+    container.firstElementChild?.childNodes.forEach((node) => {
+        if (node.nodeName === 'WBR') {
+            pieces.push('');
+        } else {
+            pieces[pieces.length - 1] += node.textContent ?? '';
+        }
+    });
+    return pieces;
+}
+
 describe('Path', () => {
-    it('breaks after a slash or a colon, not inside a word', () => {
-        const { container } = render(<Path>{'GET /orders/{order}'}</Path>);
+    it('breaks before a slash or after a colon, not inside a word', () => {
+        const { container } = render(<Path>{'GET /orders/{order}/items'}</Path>);
         const code = render(<Path muted>{'src/http/orders.rs:41'}</Path>).container;
 
-        expect(container.textContent).toBe('GET /orders/{order}');
-        expect(container.querySelectorAll('wbr')).toHaveLength(2);
+        expect(container.textContent).toBe('GET /orders/{order}/items');
+        expect(lines(container)).toEqual(['GET /orders', '/{order}', '/items']);
         expect(code.textContent).toBe('src/http/orders.rs:41');
-        expect(code.querySelectorAll('wbr')).toHaveLength(3);
+        expect(lines(code)).toEqual(['src', '/http', '/orders.rs:', '41']);
         expect(code.firstElementChild?.className).toContain('text-muted-foreground');
+    });
+
+    it('keeps the slash that starts a path with its first part', () => {
+        const { container } = render(<Path>{'/orders/{order}'}</Path>);
+
+        expect(lines(container)).toEqual(['/orders', '/{order}']);
     });
 });
