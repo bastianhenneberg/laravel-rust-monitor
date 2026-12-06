@@ -286,17 +286,7 @@ pub mod mcp {
     }
 
     pub fn create_mcp() -> Application {
-        if mysql() {
-            return super::create();
-        }
         configure_mcp().create()
-    }
-
-    /// Whether the tests run on MySQL, where laravel-rust-mcp-access 0.2.2 doesn't migrate: MySQL 8 refuses its check
-    /// on `mcp_actions`, which names a column a foreign key acts on. Until it does, the MCP tests run on PostgreSQL and
-    /// SQLite only.
-    pub fn mysql() -> bool {
-        std::env::var("DATABASE_URL").is_ok_and(|url| url.starts_with("mysql"))
     }
 
     /// A token of `user` that may change things.

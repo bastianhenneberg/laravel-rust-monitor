@@ -29,7 +29,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, and `laravel monitor:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with a `Monitor` prefix (`MonitorIssue`, `MonitorOverview`, …). |
-| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2. |
+| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 or newer. |
 
 ## 1. Install
 
@@ -223,7 +223,6 @@ After `cargo update`, run `laravel monitor:ui` with `ui`, so the pages in `resou
 - **One mail per group, at most.** When queueing a group's mail fails, the group stays without one rather than getting two.
 - **Bounded memory.** Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or 200 new error groups in one write, the rest are logged as a warning.
 - **Whole hours further back.** Beyond the last two hours, a report's period starts at a whole hour, as the hours are compacted.
-- **`mcp` needs PostgreSQL or SQLite for now:** `laravel-rust-mcp-access` 0.2.2 doesn't migrate on MySQL 8.
 
 ## Developing
 

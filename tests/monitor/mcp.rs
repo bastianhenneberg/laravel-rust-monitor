@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use laravel_rust_mcp_access::{McpAction, Outcome};
 use serde_json::Value;
 
-use crate::common::mcp::{call, create_mcp, mysql, rpc, token};
+use crate::common::mcp::{call, create_mcp, rpc, token};
 use crate::common::{User, issue, timing};
 
 const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
@@ -28,9 +28,6 @@ fn every_tool(group: i64) -> [(&'static str, Value); 8] {
 
 #[laravel::test(app = create_mcp)]
 async fn a_client_without_a_token_is_turned_away(app: Application) -> laravel::Result<()> {
-    if mysql() {
-        return Ok(());
-    }
     let group = issue("/orders", 1).await?;
 
     for (tool, arguments) in every_tool(group) {
@@ -49,9 +46,6 @@ async fn a_client_without_a_token_is_turned_away(app: Application) -> laravel::R
 async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
     app: Application,
 ) -> laravel::Result<()> {
-    if mysql() {
-        return Ok(());
-    }
     let group = issue("/orders", 1).await?;
     let bob = User::member().await?;
     let robot = create!(User {
@@ -94,9 +88,6 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
 
 #[laravel::test(app = create_mcp)]
 async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel::Result<()> {
-    if mysql() {
-        return Ok(());
-    }
     let ada = User::admin().await?;
     let token = token(&ada).await?;
 
@@ -123,9 +114,6 @@ async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel
 
 #[laravel::test(app = create_mcp)]
 async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<()> {
-    if mysql() {
-        return Ok(());
-    }
     let ada = User::admin().await?;
     let token = token(&ada).await?;
     let orders = issue("/orders", 1).await?;
@@ -178,9 +166,6 @@ async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<(
 
 #[laravel::test(app = create_mcp)]
 async fn a_client_pages_through_the_groups_by_the_argument(app: Application) -> laravel::Result<()> {
-    if mysql() {
-        return Ok(());
-    }
     let ada = User::admin().await?;
     let token = token(&ada).await?;
     for hours in 1..=26 {
@@ -211,9 +196,6 @@ async fn a_client_pages_through_the_groups_by_the_argument(app: Application) -> 
 
 #[laravel::test(app = create_mcp)]
 async fn resolving_and_reopening_change_the_group_and_are_logged(app: Application) -> laravel::Result<()> {
-    if mysql() {
-        return Ok(());
-    }
     let ada = User::admin().await?;
     let token = token(&ada).await?;
     let group = issue("/orders", 1).await?;
@@ -244,9 +226,6 @@ async fn resolving_and_reopening_change_the_group_and_are_logged(app: Applicatio
 
 #[laravel::test(app = create_mcp)]
 async fn clients_learn_which_tools_only_read(app: Application) -> laravel::Result<()> {
-    if mysql() {
-        return Ok(());
-    }
     let ada = User::admin().await?;
     let token = token(&ada).await?;
 
