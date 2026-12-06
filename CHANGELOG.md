@@ -3,7 +3,7 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-06
 
 ### Added
 
@@ -38,8 +38,9 @@ All notable changes to this crate are documented here. The format follows
   routes on two processes.
 - `monitor:issues`, `monitor:resolve`, `monitor:enable` and `monitor:disable` on the console.
 - An error group comes as a plain `issue::Issue`; the table behind it stays the package's own, so that no application
-  writes the columns grouping and mail rely on. The types the functions return and the choices they take are
-  `#[non_exhaustive]`, so that a figure or a choice can come later without a break.
+  writes the columns grouping and mail rely on. The types the functions return and the choices and filters they take are
+  `#[non_exhaustive]`, so that a figure, a choice or a filter can come later without a break; a filter is built from
+  its default.
 - Each write is one transaction: a write that fails counts nothing twice. Names longer than their columns are cut.
   A process writes a time bucket again only while it may still count, so a process gone quiet isn't counted twice
   once its hour is compacted.

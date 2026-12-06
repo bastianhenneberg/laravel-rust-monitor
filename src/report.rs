@@ -51,8 +51,19 @@ impl Period {
 }
 
 /// What a report covers and how its list is sorted, as the URL's query asks.
+///
+/// More choices may come, so build one from its default and set what you need:
+///
+/// ```
+/// use laravel_rust_monitor::report::{Period, ReportFilter, TimingSort};
+///
+/// let mut filter = ReportFilter::default();
+/// filter.period = Some(Period::Week);
+/// filter.sort = Some(TimingSort::Count);
+/// ```
 #[laravel::query]
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct ReportFilter {
     /// How far back; the last 24 hours unless asked.
     pub period: Option<Period>,

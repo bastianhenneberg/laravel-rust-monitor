@@ -158,8 +158,19 @@ pub enum IssueStatus {
 }
 
 /// What a list of error groups is narrowed to, as the URL's query asks.
+///
+/// More ways to narrow the list may come, so build one from its default and set what you need:
+///
+/// ```
+/// use laravel_rust_monitor::issue::{IssueFilter, IssueKind, IssueStatus};
+///
+/// let mut filter = IssueFilter::default();
+/// filter.status = Some(IssueStatus::All);
+/// filter.kind = Some(IssueKind::Job);
+/// ```
 #[laravel::query]
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct IssueFilter {
     /// Open, resolved or all; open unless asked.
     pub status: Option<IssueStatus>,
