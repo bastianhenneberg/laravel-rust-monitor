@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import Overview from '../../pages/vendor/monitor/Overview';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, links, timing, Ui } from '../ui';
+import { inLocale, links, path, timing, Ui } from '../ui';
 
 describe.each(['de', 'en'])('Overview (%s)', (locale) => {
     const t = (key: MessageKey) => messages[locale][key];
@@ -44,7 +44,7 @@ describe.each(['de', 'en'])('Overview (%s)', (locale) => {
         expect(within(figure('monitor.overview.p95')).getByText('180 ms')).toBeTruthy();
 
         const table = screen.getByRole('table', { name: t('monitor.overview.slowest') });
-        expect(within(table).getByText('GET /orders/{order}')).toBeTruthy();
+        expect(within(table).getByText(path('GET /orders/{order}'))).toBeTruthy();
         expect(
             within(table).getByText(new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(1.5) + ' s'),
         ).toBeTruthy();

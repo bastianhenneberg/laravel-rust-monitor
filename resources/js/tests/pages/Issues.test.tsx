@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import Issues from '../../pages/vendor/monitor/Issues';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, issue, links, Ui } from '../ui';
+import { inLocale, issue, links, path, Ui } from '../ui';
 
 describe.each(['de', 'en'])('Issues (%s)', (locale) => {
     const t = (key: MessageKey) => messages[locale][key];
@@ -32,7 +32,7 @@ describe.each(['de', 'en'])('Issues (%s)', (locale) => {
             '/admin/monitor/issues/7',
         );
         expect(within(table).getByText('order ? not found')).toBeTruthy();
-        expect(within(table).getByText('GET /orders/{order}')).toBeTruthy();
+        expect(within(table).getByText(path('GET /orders/{order}'))).toBeTruthy();
         expect(within(table).getByText(t('monitor.kinds.request'))).toBeTruthy();
         expect(screen.getByRole('link', { name: 'next' }).getAttribute('href')).toBe('/admin/monitor/issues?page=2');
         // Open ones are the default, so only the kind narrows the table down.

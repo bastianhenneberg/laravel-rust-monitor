@@ -55,7 +55,7 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
         <div className="grid gap-6">
             <PageHeader
                 title={title}
-                description={place}
+                description={<Path muted>{place}</Path>}
                 actions={
                     <>
                         <Badge variant={resolved ? 'secondary' : 'destructive'}>

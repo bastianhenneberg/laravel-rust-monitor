@@ -1,11 +1,11 @@
 import { router } from '@inertiajs/react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import Issue from '../../pages/vendor/monitor/Issue';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, issue, links, Ui } from '../ui';
+import { inLocale, issue, links, path, Ui } from '../ui';
 
 // The router's methods, as setup.ts watches them.
 const post = vi.spyOn(router, 'post');
@@ -42,7 +42,7 @@ describe.each(['de', 'en'])('Issue (%s)', (locale) => {
         show({ status: 'open' });
 
         expect(screen.getByRole('heading', { level: 1, name: 'std::io::Error' })).toBeTruthy();
-        expect(screen.getByText('GET /orders/{order}')).toBeTruthy();
+        expect(within(screen.getByRole('banner')).getByText(path('GET /orders/{order}'))).toBeTruthy();
         expect(screen.getByText('order ? not found')).toBeTruthy();
         expect(screen.getByText(t('monitor.statuses.open'))).toBeTruthy();
         // The hour from 400 hours ago lies before the seven days.

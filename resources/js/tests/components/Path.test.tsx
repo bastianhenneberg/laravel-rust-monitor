@@ -28,6 +28,14 @@ describe('Path', () => {
         expect(code.firstElementChild?.className).toContain('text-muted-foreground');
     });
 
+    it('keeps each part whole where it fits, also at a hyphen', () => {
+        const { container } = render(<Path>{'/service-accounts/{service_account}'}</Path>);
+        const parts = [...container.querySelectorAll('span > span')];
+
+        expect(parts.map((part) => part.textContent)).toEqual(['/service-accounts', '/{service_account}']);
+        parts.forEach((part) => expect(part.className).toContain('inline-block'));
+    });
+
     it('keeps the slash that starts a path with its first part', () => {
         const { container } = render(<Path>{'/orders/{order}'}</Path>);
 

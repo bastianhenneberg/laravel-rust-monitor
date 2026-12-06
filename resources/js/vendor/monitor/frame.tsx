@@ -15,7 +15,7 @@ export function PageHeader({
     actions,
 }: {
     title: string;
-    description?: string;
+    description?: ReactNode;
     actions?: ReactNode;
 }) {
     return (
@@ -23,7 +23,7 @@ export function PageHeader({
             <Head title={title} />
             <div className="grid gap-1">
                 <h1 className="text-xl font-semibold">{title}</h1>
-                {description && <p className="text-sm text-muted-foreground">{description}</p>}
+                {description && <div className="text-sm text-muted-foreground">{description}</div>}
             </div>
             {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </header>

@@ -5,7 +5,7 @@ import Jobs from '../../pages/vendor/monitor/Jobs';
 import Queries from '../../pages/vendor/monitor/Queries';
 import Routes from '../../pages/vendor/monitor/Routes';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, issue, links, timing, Ui } from '../ui';
+import { inLocale, issue, links, path, timing, Ui } from '../ui';
 
 const query = { period: 'week', sort: 'p99', direction: 'desc' } as const;
 
@@ -21,7 +21,7 @@ describe.each(['de', 'en'])('Reports (%s)', (locale) => {
         );
 
         const table = screen.getByRole('table', { name: t('monitor.tabs.routes') });
-        expect(within(table).getByText('GET /orders/{order}')).toBeTruthy();
+        expect(within(table).getByText(path('GET /orders/{order}'))).toBeTruthy();
         expect(within(table).getByText('12 ms')).toBeTruthy();
         expect(screen.getByRole('link', { name: t('monitor.period.hour') }).getAttribute('href')).toBe(
             '/admin/monitor/routes?period=hour&sort=p99&direction=desc',
@@ -66,7 +66,7 @@ describe.each(['de', 'en'])('Reports (%s)', (locale) => {
 
         const table = screen.getByRole('table', { name: t('monitor.tabs.queries') });
         expect(within(table).getByText('select * from orders where id = ?')).toBeTruthy();
-        expect(within(table).getByText('src/orders.rs:40')).toBeTruthy();
+        expect(within(table).getByText(path('src/orders.rs:40'))).toBeTruthy();
         expect(within(table).getByText('900 ms')).toBeTruthy();
     });
 

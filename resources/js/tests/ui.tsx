@@ -103,3 +103,9 @@ export const issue = {
     resolved_at: null,
     resolved_by: null,
 };
+
+/** Finds a route, job or place in the code that `Path` shows in parts, by its whole text. */
+export function path(text: string) {
+    return (_: string, element: Element | null) =>
+        element?.classList.contains('font-mono') === true && element.textContent === text;
+}
