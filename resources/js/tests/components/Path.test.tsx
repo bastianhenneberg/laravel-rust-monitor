@@ -36,6 +36,15 @@ describe('Path', () => {
         parts.forEach((part) => expect(part.className).toContain('inline-block'));
     });
 
+    it('puts the method apart, so a route that fits keeps its hyphen', () => {
+        const { container } = render(<Path>{'GET /forgot-password'}</Path>);
+        const parts = [...container.querySelectorAll('span > span')];
+
+        expect(container.textContent).toBe('GET /forgot-password');
+        expect(parts.map((part) => part.textContent)).toEqual(['GET', '/forgot-password']);
+        expect(container.querySelectorAll('wbr')).toHaveLength(0);
+    });
+
     it('keeps the slash that starts a path with its first part', () => {
         const { container } = render(<Path>{'/orders/{order}'}</Path>);
 
