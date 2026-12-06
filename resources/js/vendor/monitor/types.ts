@@ -56,6 +56,9 @@ export interface MonitorListedIssue extends MonitorIssue {
     href: string;
 }
 
+/** What a report covers unless asked. */
+export const DEFAULT_PERIOD: Period = 'day';
+
 // A type rather than an interface, so a table takes it as the query it was sorted by.
 export type MonitorReportQuery = {
     period: Period;

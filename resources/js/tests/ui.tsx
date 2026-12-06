@@ -6,7 +6,16 @@ import { type MonitorTableProps, MonitorUi } from '../vendor/monitor/ui';
 
 // A plain table in place of the application's: the tests check the monitor's pages, not how an application draws
 // its lists.
-function DataTable<T extends object>({ label, columns, rows, rowKey, empty, filters, pages }: MonitorTableProps<T>) {
+function DataTable<T extends object>({
+    label,
+    columns,
+    rows,
+    rowKey,
+    empty,
+    filters,
+    pages,
+    query,
+}: MonitorTableProps<T>) {
     return (
         <>
             {filters?.map((filter) => (
@@ -21,7 +30,7 @@ function DataTable<T extends object>({ label, columns, rows, rowKey, empty, filt
                     </select>
                 </label>
             ))}
-            <table aria-label={label}>
+            <table aria-label={label} data-query={JSON.stringify(query ?? null)}>
                 <thead>
                     <tr>
                         {columns.map((column) => (

@@ -35,10 +35,15 @@ export function IssueTable({
                     header: t('monitor.columns.error'),
                     cell: (row) => (
                         <div className="grid min-w-0 gap-1">
-                            <Link href={row.href} className="font-medium break-all underline-offset-4 hover:underline">
+                            <Link
+                                href={row.href}
+                                className="font-medium wrap-anywhere underline-offset-4 hover:underline"
+                            >
                                 {row.exception_type}
                             </Link>
-                            <span className="line-clamp-2 text-xs break-all text-muted-foreground">{row.message}</span>
+                            <span className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">
+                                {row.message}
+                            </span>
                         </div>
                     ),
                 },
@@ -47,9 +52,9 @@ export function IssueTable({
                     header: t('monitor.columns.place'),
                     cell: (row) => (
                         <div className="grid gap-1">
-                            <span className="font-mono text-xs break-all">{row.place}</span>
+                            <span className="font-mono text-xs wrap-anywhere">{row.place}</span>
                             {row.code_location && (
-                                <span className="font-mono text-xs break-all text-muted-foreground">
+                                <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
                                     {row.code_location}
                                 </span>
                             )}
@@ -67,7 +72,7 @@ export function IssueTable({
                     id: 'occurrences',
                     header: t('monitor.columns.occurrences'),
                     cell: (row) => count(locale, row.occurrences),
-                    className: 'text-right tabular-nums',
+                    className: 'text-right tabular-nums whitespace-nowrap',
                 },
                 {
                     id: 'last_seen',

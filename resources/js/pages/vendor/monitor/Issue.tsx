@@ -81,11 +81,11 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
             </div>
 
             <Section title={t('monitor.issue.message')} description={t('monitor.issue.message_hint')}>
-                <pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-xs whitespace-pre-wrap break-all">
+                <pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
                     {issue.message}
                 </pre>
                 {issue.code_location && (
-                    <p className="font-mono text-xs break-all text-muted-foreground">
+                    <p className="font-mono text-xs wrap-anywhere text-muted-foreground">
                         {t('monitor.columns.location')}: {issue.code_location}
                     </p>
                 )}

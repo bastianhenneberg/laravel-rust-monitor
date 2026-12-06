@@ -32,7 +32,7 @@ mod compaction;
 mod health;
 mod histogram;
 mod hooks;
-mod http;
+pub mod http;
 pub mod issue;
 mod masking;
 mod recorder;

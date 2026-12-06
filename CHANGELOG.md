@@ -56,6 +56,9 @@ All notable changes to this crate are documented here. The format follows
 - Routes and jobs are sorted either way with `direction=asc` or `desc`.
 - The `typescript` feature: `ts_rs::TS` for the types the pages show, named `MonitorIssue`, `MonitorTiming`,
   `MonitorSlowQuery`, `MonitorOverview` and so on.
+- The module `http` is public, so an application links to the monitor's pages with `route!`, such as
+  `route!(laravel_rust_monitor::http::overview::<User>)` for a menu.
+- No percentile is shown above the longest time measured: the histogram's estimate is capped by it.
 
 ### Known limits
 

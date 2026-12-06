@@ -48,8 +48,8 @@ export default function Queries({ queries, query, links }: QueriesProps) {
                         header: t('monitor.columns.sql'),
                         cell: (row) => (
                             <div className="grid min-w-0 gap-1">
-                                <code className="line-clamp-3 font-mono text-xs break-all">{row.sql}</code>
-                                <span className="font-mono text-xs break-all text-muted-foreground">
+                                <code className="line-clamp-3 font-mono text-xs wrap-anywhere">{row.sql}</code>
+                                <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
                                     {row.code_location}
                                 </span>
                             </div>
@@ -65,20 +65,20 @@ export default function Queries({ queries, query, links }: QueriesProps) {
                         id: 'count',
                         header: t('monitor.columns.count'),
                         cell: (row) => count(locale, row.count),
-                        className: 'text-right tabular-nums',
+                        className: 'text-right tabular-nums whitespace-nowrap',
                     },
                     {
                         id: 'total',
                         header: t('monitor.columns.total'),
                         cell: (row) => duration(locale, row.total_ms),
                         showFrom: 'sm',
-                        className: 'text-right tabular-nums',
+                        className: 'text-right tabular-nums whitespace-nowrap',
                     },
                     {
                         id: 'max',
                         header: t('monitor.columns.max'),
                         cell: (row) => duration(locale, row.max_ms),
-                        className: 'text-right tabular-nums',
+                        className: 'text-right tabular-nums whitespace-nowrap',
                     },
                 ]}
             />

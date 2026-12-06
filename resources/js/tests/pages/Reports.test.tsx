@@ -26,6 +26,21 @@ describe.each(['de', 'en'])('Reports (%s)', (locale) => {
         expect(screen.getByRole('link', { name: t('monitor.period.hour') }).getAttribute('href')).toBe(
             '/admin/monitor/routes?period=hour&sort=p99&direction=desc',
         );
+        // A period apart from the default narrows the table down, so the table offers to reset it.
+        expect(JSON.parse(table.getAttribute('data-query') ?? '')).toEqual({ ...query, period: 'week' });
+    });
+
+    it("doesn't count the default period as narrowing the table down", () => {
+        inLocale(locale);
+        render(
+            <Ui>
+                <Routes routes={[]} query={{ ...query, period: 'day' }} links={links} />
+            </Ui>,
+        );
+
+        const table = screen.getByRole('table', { name: t('monitor.tabs.routes') });
+        expect(JSON.parse(table.getAttribute('data-query') ?? '')).toEqual({ ...query, period: null });
+        expect(screen.getByText(t('monitor.routes.empty'))).toBeTruthy();
     });
 
     it('lists the slow queries by their shape', () => {

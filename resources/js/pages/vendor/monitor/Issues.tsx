@@ -40,7 +40,7 @@ export default function Issues({ issues, pages, query, statuses, kinds, links }:
         <div className="grid gap-6">
             <PageHeader
                 title={title}
-                description={t('monitor.description')}
+                description={t('monitor.issues.hint')}
                 actions={
                     <Choice
                         label={t('monitor.statuses.label')}
@@ -56,7 +56,8 @@ export default function Issues({ issues, pages, query, statuses, kinds, links }:
                 label={title}
                 rows={issues}
                 empty={t('monitor.issues.empty')}
-                query={query}
+                // The status is chosen above the table; only one apart from open ones counts as narrowing it down.
+                query={{ status: query.status === 'open' ? null : query.status, kind: query.kind }}
                 pages={pages}
                 filters={[
                     {

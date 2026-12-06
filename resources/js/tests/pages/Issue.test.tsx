@@ -47,6 +47,7 @@ describe.each(['de', 'en'])('Issue (%s)', (locale) => {
         expect(screen.getByText(t('monitor.statuses.open'))).toBeTruthy();
         // The hour from 400 hours ago lies before the seven days.
         expect(screen.getByRole('img', { name: t('monitor.issue.history_label').replace(':count', '7') })).toBeTruthy();
+        expect(screen.getByText(t('monitor.issue.now'))).toBeTruthy();
     });
 
     it('resolves an open group', async () => {

@@ -1,7 +1,7 @@
 import { duration, count } from '../format';
 import { useTranslation } from '../i18n';
-import { type MonitorTiming } from '../types';
-import { type MonitorTableProps, useDataTable } from '../ui';
+import { DEFAULT_PERIOD, type MonitorReportQuery, type MonitorTiming } from '../types';
+import { useDataTable } from '../ui';
 
 /** Routes or jobs with their run times; sortable by the server where `query` says how it sorted. */
 export function TimingTable({
@@ -18,7 +18,7 @@ export function TimingTable({
     name: string;
     rows: MonitorTiming[];
     empty: string;
-    query?: MonitorTableProps<MonitorTiming>['query'];
+    query?: MonitorReportQuery;
 }) {
     const { t, locale } = useTranslation();
     const DataTable = useDataTable();
@@ -31,19 +31,20 @@ export function TimingTable({
             rows={rows}
             rowKey={(row) => row.name}
             empty={empty}
-            query={query}
+            // The period is chosen above the table; only one apart from the default counts as narrowing it down.
+            query={query && { ...query, period: query.period === DEFAULT_PERIOD ? null : query.period }}
             columns={[
                 {
                     id: 'name',
                     header: name,
-                    cell: (row) => <span className="font-mono text-xs break-all">{row.name}</span>,
+                    cell: (row) => <span className="font-mono text-xs wrap-anywhere">{row.name}</span>,
                 },
                 {
                     id: 'count',
                     header: t('monitor.columns.count'),
                     cell: (row) => count(locale, row.count),
                     sortable,
-                    className: 'text-right tabular-nums',
+                    className: 'text-right tabular-nums whitespace-nowrap',
                 },
                 {
                     id: 'failures',
@@ -51,21 +52,21 @@ export function TimingTable({
                     cell: (row) => count(locale, row.failures),
                     sortable,
                     showFrom: 'sm',
-                    className: 'text-right tabular-nums',
+                    className: 'text-right tabular-nums whitespace-nowrap',
                 },
                 {
                     id: 'p50',
                     header: t('monitor.columns.p50'),
                     cell: (row) => duration(locale, row.p50_ms),
                     showFrom: 'lg',
-                    className: 'text-right tabular-nums',
+                    className: 'text-right tabular-nums whitespace-nowrap',
                 },
                 {
                     id: 'p95',
                     header: t('monitor.columns.p95'),
                     cell: (row) => duration(locale, row.p95_ms),
                     sortable,
-                    className: 'text-right tabular-nums',
+                    className: 'text-right tabular-nums whitespace-nowrap',
                 },
                 {
                     id: 'p99',
@@ -73,14 +74,14 @@ export function TimingTable({
                     cell: (row) => duration(locale, row.p99_ms),
                     sortable,
                     showFrom: 'md',
-                    className: 'text-right tabular-nums',
+                    className: 'text-right tabular-nums whitespace-nowrap',
                 },
                 {
                     id: 'max',
                     header: t('monitor.columns.max'),
                     cell: (row) => duration(locale, row.max_ms),
                     showFrom: 'lg',
-                    className: 'text-right tabular-nums',
+                    className: 'text-right tabular-nums whitespace-nowrap',
                 },
             ]}
         />

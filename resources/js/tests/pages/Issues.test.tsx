@@ -35,6 +35,8 @@ describe.each(['de', 'en'])('Issues (%s)', (locale) => {
         expect(within(table).getByText('GET /orders/{order}')).toBeTruthy();
         expect(within(table).getByText(t('monitor.kinds.request'))).toBeTruthy();
         expect(screen.getByRole('link', { name: 'next' }).getAttribute('href')).toBe('/admin/monitor/issues?page=2');
+        // Open ones are the default, so only the kind narrows the table down.
+        expect(JSON.parse(table.getAttribute('data-query') ?? '')).toEqual({ status: null, kind: 'job' });
     });
 
     it('chooses the status by link, keeping the kind, and filters by kind', () => {

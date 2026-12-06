@@ -178,9 +178,10 @@ pub async fn overview<U: MonitorViewer>(viewer: &U, period: Period) -> laravel::
 
     let rows = timings("request", since).await?;
     let mut all = Histogram::default();
-    let (mut requests, mut failures) = (0, 0);
+    let (mut requests, mut failures, mut longest_us) = (0, 0, 0);
     for row in &rows {
         all.merge(&Histogram::decode(&row.histogram));
+        longest_us = longest_us.max(row.max_us);
         requests += count(row.count);
         failures += count(row.failures);
     }
@@ -194,7 +195,9 @@ pub async fn overview<U: MonitorViewer>(viewer: &U, period: Period) -> laravel::
         new_issues: count(new_issues.unwrap_or_default()),
         requests,
         failures,
-        p95_ms: all.percentile(0.95).map(millis),
+        p95_ms: all
+            .percentile(0.95)
+            .map(|p95| millis(p95).min(micros_as_millis(longest_us))),
         slowest: routes,
     })
 }
@@ -314,12 +317,14 @@ fn summaries(rows: Vec<TimingRow>) -> Vec<TimingSummary> {
     by_name
         .into_values()
         .map(|(row, histogram)| {
-            let percentile = |quantile| histogram.percentile(quantile).map_or(0.0, millis);
+            let max_ms = micros_as_millis(row.max_us);
+            // A bucket's estimate can lie above the longest time measured in it; the measured one is exact.
+            let percentile = |quantile| histogram.percentile(quantile).map_or(0.0, millis).min(max_ms);
             TimingSummary {
                 p50_ms: percentile(0.5),
                 p95_ms: percentile(0.95),
                 p99_ms: percentile(0.99),
-                max_ms: micros_as_millis(row.max_us),
+                max_ms,
                 count: count(row.count),
                 failures: count(row.failures),
                 slow: count(row.slow),
@@ -357,4 +362,28 @@ fn millis(duration: Duration) -> f64 {
 
 fn micros_as_millis(micros: i64) -> f64 {
     millis(Duration::from_micros(u64::try_from(micros).unwrap_or_default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_percentile_lies_above_the_longest_time_measured() {
+        let mut histogram = Histogram::default();
+        histogram.record(Duration::from_millis(632));
+        let row = TimingRow {
+            name: "POST /login".to_owned(),
+            count: 1,
+            failures: 0,
+            slow: 0,
+            max_us: 632_000,
+            histogram: histogram.encode(),
+        };
+
+        let summary = &summaries(vec![row])[0];
+
+        assert_eq!(summary.max_ms, 632.0);
+        assert_eq!([summary.p50_ms, summary.p95_ms, summary.p99_ms], [632.0; 3]);
+    }
 }

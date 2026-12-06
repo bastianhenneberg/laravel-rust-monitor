@@ -53,6 +53,8 @@ const en = {
     'monitor.statuses.open': 'Open',
     'monitor.statuses.resolved': 'Resolved',
     'monitor.statuses.all': 'All',
+    'monitor.issues.hint':
+        'Each place in the code that fails, with how often. A group stays open until someone resolves it.',
     'monitor.issues.empty': 'No errors.',
     'monitor.issue.first_seen': 'First seen',
     'monitor.issue.last_seen': 'Last seen',
@@ -65,6 +67,7 @@ const en = {
     'monitor.issue.history': 'Last 7 days',
     'monitor.issue.history_hint': 'Failures per hour.',
     'monitor.issue.history_label': 'Failures per hour over the last 7 days: :count altogether.',
+    'monitor.issue.now': 'Now',
     'monitor.routes.hint': 'Each page with its response times. Times are within 4.5 % of the exact value.',
     'monitor.routes.empty': 'No requests in this period.',
     'monitor.queries.hint':
@@ -126,6 +129,8 @@ const de: Record<MessageKey, string> = {
     'monitor.statuses.open': 'Offen',
     'monitor.statuses.resolved': 'Erledigt',
     'monitor.statuses.all': 'Alle',
+    'monitor.issues.hint':
+        'Jede Stelle im Code, die fehlschlägt, mit ihrer Häufigkeit. Eine Gruppe bleibt offen, bis jemand sie erledigt.',
     'monitor.issues.empty': 'Keine Fehler.',
     'monitor.issue.first_seen': 'Zuerst',
     'monitor.issue.last_seen': 'Zuletzt',
@@ -139,6 +144,7 @@ const de: Record<MessageKey, string> = {
     'monitor.issue.history': 'Letzte 7 Tage',
     'monitor.issue.history_hint': 'Fehlschläge je Stunde.',
     'monitor.issue.history_label': 'Fehlschläge je Stunde in den letzten 7 Tagen: insgesamt :count.',
+    'monitor.issue.now': 'Jetzt',
     'monitor.routes.hint':
         'Jede Seite mit ihren Antwortzeiten. Die Zeiten liegen höchstens 4,5 % neben dem genauen Wert.',
     'monitor.routes.empty': 'Keine Anfragen in diesem Zeitraum.',
