@@ -9,7 +9,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::Monitor;
-use crate::issue::Issue;
+use crate::issue::{Issue, IssueRecord};
 use crate::report::{QuerySummary, slow_queries};
 
 /// How many error groups a snapshot names.
@@ -17,6 +17,7 @@ const ISSUES: u64 = 50;
 
 /// The application's health now, and what failed or was slow since a moment.
 #[derive(Debug, Serialize)]
+#[non_exhaustive]
 pub struct HealthSnapshot {
     /// Whether the database answered.
     pub db_ok: bool,
@@ -67,12 +68,15 @@ pub async fn snapshot(since: Timestamp) -> laravel::Result<HealthSnapshot> {
     let queue_size = waiting.clone().count().await.ok();
     let queue_oldest_pending = waiting.min("available_at").await.ok().flatten();
     let failed_jobs_total = db::table("failed_jobs").count().await.ok();
-    let issues_since = Issue::query()
-        .filter(Issue::last_seen_at.ge(since))
-        .order_by(Issue::last_seen_at.desc())
+    let issues_since = IssueRecord::query()
+        .filter(IssueRecord::last_seen_at.ge(since))
+        .order_by(IssueRecord::last_seen_at.desc())
         .limit(ISSUES)
         .get()
-        .await?;
+        .await?
+        .into_iter()
+        .map(Issue::from)
+        .collect();
 
     Ok(HealthSnapshot {
         db_ok,

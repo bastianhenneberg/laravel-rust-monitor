@@ -37,7 +37,7 @@ export default function Issues({ issues, pages, query, statuses, kinds, links }:
     }, [t, title, url, links.overview]);
 
     return (
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
             <PageHeader
                 title={title}
                 description={t('monitor.issues.hint')}

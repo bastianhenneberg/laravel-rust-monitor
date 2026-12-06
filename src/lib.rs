@@ -65,7 +65,7 @@ use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
 pub use health::{HealthSnapshot, snapshot};
-pub use switch::{activate, deactivate, is_active, recording};
+pub use switch::{activate, deactivate, is_active};
 pub use text::MonitorText;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;

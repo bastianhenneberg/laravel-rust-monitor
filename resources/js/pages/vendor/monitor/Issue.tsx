@@ -52,7 +52,7 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
     };
 
     return (
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
             <PageHeader
                 title={title}
                 description={<Path muted>{place}</Path>}

@@ -9,7 +9,7 @@ use laravel::time::Timestamp;
 
 use crate::Monitor;
 use crate::compaction;
-use crate::issue::{self, Issue};
+use crate::issue::{self, Issue, IssueRecord};
 use crate::switch;
 
 /// How many rows one delete removes, so that pruning a big table never holds a long lock.
@@ -39,12 +39,15 @@ pub async fn issues(
     limit: u64,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    let open = Issue::query()
-        .filter(Issue::resolved_at.is_null())
-        .order_by(Issue::last_seen_at.desc())
+    let open: Vec<Issue> = IssueRecord::query()
+        .filter(IssueRecord::resolved_at.is_null())
+        .order_by(IssueRecord::last_seen_at.desc())
         .limit(limit)
         .get()
-        .await?;
+        .await?
+        .into_iter()
+        .map(Issue::from)
+        .collect();
     console.table(
         ["Id", "Last", "Times", "Where", "Error", "Code"],
         open.iter().map(|issue| {
@@ -68,7 +71,7 @@ pub async fn resolve(
     id: i64,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    let Some(found) = Issue::query().find(id).await? else {
+    let Some(found) = IssueRecord::query().find(id).await? else {
         console.error(format!("There is no error group {id}."));
         return Ok(());
     };

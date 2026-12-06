@@ -41,7 +41,10 @@ describe.each(['de', 'en'])('Issue (%s)', (locale) => {
     it('shows the group with its message and its last seven days', () => {
         show({ status: 'open' });
 
-        expect(screen.getByRole('heading', { level: 1, name: 'std::io::Error' })).toBeTruthy();
+        const heading = screen.getByRole('heading', { level: 1, name: 'std::io::Error' });
+        // A long type name breaks anywhere rather than widening the page on a phone.
+        expect(heading.className).toContain('wrap-anywhere');
+        expect(heading.parentElement?.className).toContain('min-w-0');
         expect(within(screen.getByRole('banner')).getByText(path('GET /orders/{order}'))).toBeTruthy();
         expect(screen.getByText('order ? not found')).toBeTruthy();
         expect(screen.getByText(t('monitor.statuses.open'))).toBeTruthy();

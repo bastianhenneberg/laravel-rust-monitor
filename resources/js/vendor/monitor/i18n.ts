@@ -67,6 +67,7 @@ const en = {
     'monitor.issue.history': 'Last 7 days',
     'monitor.issue.history_hint': 'Failures per hour.',
     'monitor.issue.history_label': 'Failures per hour over the last 7 days: :count altogether.',
+    'monitor.issue.history_empty': 'No failures in the last 7 days.',
     'monitor.issue.now': 'Now',
     'monitor.routes.hint': 'Each page with its response times. Times are within 4.5\u202f% of the exact value.',
     'monitor.routes.empty': 'No requests in this period.',
@@ -144,6 +145,7 @@ const de: Record<MessageKey, string> = {
     'monitor.issue.history': 'Letzte 7 Tage',
     'monitor.issue.history_hint': 'Fehlschläge je Stunde.',
     'monitor.issue.history_label': 'Fehlschläge je Stunde in den letzten 7 Tagen: insgesamt :count.',
+    'monitor.issue.history_empty': 'Keine Fehlschläge in den letzten 7 Tagen.',
     'monitor.issue.now': 'Jetzt',
     'monitor.routes.hint':
         'Jede Seite mit ihren Antwortzeiten. Die Zeiten liegen höchstens 4,5\u202f% neben dem genauen Wert.',

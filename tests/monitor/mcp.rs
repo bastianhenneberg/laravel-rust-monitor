@@ -1,9 +1,10 @@
 //! The monitor's tools for MCP clients: for the same people as the pages, with the same answers.
 
+use laravel::db::{self, col};
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use laravel_rust_mcp_access::{McpAction, Outcome};
-use laravel_rust_monitor::issue::{Issue, IssueState};
 use serde_json::Value;
 
 use crate::common::mcp::{call, create_mcp, mysql, rpc, token};
@@ -38,7 +39,7 @@ async fn a_client_without_a_token_is_turned_away(app: Application) -> laravel::R
             .assert_unauthorized();
     }
 
-    assert_eq!(Issue::find_or_fail(group).await?.state(), IssueState::Open);
+    assert_eq!(resolution(group).await?, None);
     assert_eq!(McpAction::query().count().await?, 0);
 
     Ok(())
@@ -84,8 +85,7 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
         }
     }
 
-    let unchanged = Issue::find_or_fail(group).await?;
-    assert_eq!(unchanged.state(), IssueState::Open);
+    assert_eq!(resolution(group).await?, None);
     let logged = McpAction::query().get().await?;
     assert!(logged.iter().all(|action| action.outcome == Outcome::Denied));
 
@@ -221,14 +221,10 @@ async fn resolving_and_reopening_change_the_group_and_are_logged(app: Applicatio
     let resolved = call(&app, &token, "monitor_issue_resolve", json!({ "id": group })).await;
     assert_eq!(resolved["isError"], json!(false));
     assert_eq!(resolved["structuredContent"]["id"], json!(group));
-    let stored = Issue::find_or_fail(group).await?;
-    assert!(matches!(
-        stored.state(),
-        IssueState::Resolved { by: Some(by), .. } if by == ada.id
-    ));
+    assert_eq!(resolution(group).await?, Some(Some(ada.id)));
 
     call(&app, &token, "monitor_issue_reopen", json!({ "id": group })).await;
-    assert_eq!(Issue::find_or_fail(group).await?.state(), IssueState::Open);
+    assert_eq!(resolution(group).await?, None);
 
     let logged = McpAction::query().order_by(McpAction::id.asc()).get().await?;
     let tools: Vec<(&str, Outcome)> = logged
@@ -287,4 +283,14 @@ async fn clients_learn_which_tools_only_read(app: Application) -> laravel::Resul
     );
 
     Ok(())
+}
+
+/// Who resolved the group as stored, `Some(None)` for the console; `None` while it is open.
+async fn resolution(group: i64) -> laravel::Result<Option<Option<i64>>> {
+    let rows: Vec<(Option<Timestamp>, Option<i64>)> = db::table("monitor_issues")
+        .select(["resolved_at", "resolved_by"])
+        .filter(col("id").eq(group))
+        .get()
+        .await?;
+    Ok(rows.first().and_then(|(at, by)| at.map(|_| *by)))
 }

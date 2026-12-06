@@ -14,7 +14,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::histogram::Histogram;
-use crate::issue::{Issue, IssueKind};
+use crate::issue::{Issue, IssueKind, IssueRecord};
 use crate::viewer::{MonitorViewer, allowed};
 
 /// How many routes, jobs or queries a list shows.
@@ -26,6 +26,7 @@ const SLOWEST: usize = 5;
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorPeriod"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Period {
     /// The last hour.
     Hour,
@@ -65,6 +66,7 @@ pub struct ReportFilter {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorDirection"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Direction {
     /// The smallest first.
     Asc,
@@ -77,6 +79,7 @@ pub enum Direction {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorTimingSort"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum TimingSort {
     /// The 95th percentile.
     #[default]
@@ -92,6 +95,7 @@ pub enum TimingSort {
 /// A route or a job over a period. Durations are in milliseconds, percentiles within 4.5 % of the exact value.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorTiming"))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct TimingSummary {
     /// The method and route pattern, such as `GET /users/{user}`, or the job's name.
     pub name: String,
@@ -114,6 +118,7 @@ pub struct TimingSummary {
 /// A slow query over a period, by its shape.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorSlowQuery"))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct QuerySummary {
     /// The connection it ran on.
     pub connection: String,
@@ -132,6 +137,7 @@ pub struct QuerySummary {
 /// The monitor's front page.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorOverview"))]
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[non_exhaustive]
 pub struct Overview {
     /// The period it covers.
     pub period: Period,
@@ -152,6 +158,7 @@ pub struct Overview {
 /// Jobs over a period: their timings, and the groups of jobs that failed and nobody resolved.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "MonitorJobsReport"))]
 #[derive(Debug, Serialize)]
+#[non_exhaustive]
 pub struct JobsReport {
     /// Each job that ran.
     pub jobs: Vec<TimingSummary>,
@@ -235,12 +242,15 @@ pub async fn jobs<U: MonitorViewer>(viewer: &U, filter: &ReportFilter) -> larave
     let mut jobs = summaries(timings("job", filter.period.unwrap_or_default().since()).await?);
     sort_as_asked(&mut jobs, filter);
     jobs.truncate(LIST_LENGTH);
-    let failing = Issue::query()
-        .filter(Issue::kind.eq(IssueKind::Job) & Issue::resolved_at.is_null())
-        .order_by(Issue::last_seen_at.desc())
+    let failing = IssueRecord::query()
+        .filter(IssueRecord::kind.eq(IssueKind::Job) & IssueRecord::resolved_at.is_null())
+        .order_by(IssueRecord::last_seen_at.desc())
         .limit(LIST_LENGTH as u64)
         .get()
-        .await?;
+        .await?
+        .into_iter()
+        .map(Issue::from)
+        .collect();
     Ok(JobsReport { jobs, failing })
 }
 

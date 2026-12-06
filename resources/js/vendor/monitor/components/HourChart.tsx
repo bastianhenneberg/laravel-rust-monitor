@@ -3,6 +3,8 @@ import { useTranslation } from '../i18n';
 const HOUR = 3_600_000;
 const HOURS = 7 * 24;
 const HEIGHT = 48;
+/** The least a bar rises, a sixth of the chart, so that one failure among hundreds is still seen on a phone. */
+const LOWEST = HEIGHT / 6;
 
 /** The failures of a group by the hour over the last seven days, as bars: no chart library for one row of bars. */
 export function HourChart({ hours, now = Date.now() }: { hours: { hour: string; count: number }[]; now?: number }) {
@@ -19,6 +21,10 @@ export function HourChart({ hours, now = Date.now() }: { hours: { hour: string; 
     const total = counts.reduce((sum, count) => sum + count, 0);
 
     const start = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(first * HOUR));
+
+    if (total === 0) {
+        return <p className="text-sm text-muted-foreground">{t('monitor.issue.history_empty')}</p>;
+    }
 
     return (
         <figure className="grid gap-1">
@@ -43,8 +49,8 @@ export function HourChart({ hours, now = Date.now() }: { hours: { hour: string; 
                             key={slot}
                             x={slot + 0.1}
                             width={0.8}
-                            y={HEIGHT - Math.max(1, (count / highest) * HEIGHT)}
-                            height={Math.max(1, (count / highest) * HEIGHT)}
+                            y={HEIGHT - Math.max(LOWEST, (count / highest) * HEIGHT)}
+                            height={Math.max(LOWEST, (count / highest) * HEIGHT)}
                             fill="currentColor"
                         />
                     ),

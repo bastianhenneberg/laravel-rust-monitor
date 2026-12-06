@@ -11,7 +11,7 @@ use crate::Monitor;
 /// and can still be looked at. Switch it with [`activate`] and [`deactivate`], which take effect in the calling
 /// process at once and in every other server process and queue worker with its next write, within seconds.
 #[flag(name = "monitor")]
-pub fn recording() -> bool {
+pub(crate) fn switched_on() -> bool {
     false
 }
 
@@ -21,7 +21,7 @@ pub fn recording() -> bool {
 ///
 /// When the switch can't be stored.
 pub async fn activate() -> laravel::Result<()> {
-    feature::activate(recording).await?;
+    feature::activate(switched_on).await?;
     follow_switch().await
 }
 
@@ -31,7 +31,7 @@ pub async fn activate() -> laravel::Result<()> {
 ///
 /// When the switch can't be stored.
 pub async fn deactivate() -> laravel::Result<()> {
-    feature::deactivate(recording).await?;
+    feature::deactivate(switched_on).await?;
     follow_switch().await
 }
 
@@ -41,7 +41,7 @@ pub async fn deactivate() -> laravel::Result<()> {
 ///
 /// When the switch can't be read.
 pub async fn is_active() -> laravel::Result<bool> {
-    feature::active(recording).await
+    feature::active(switched_on).await
 }
 
 /// Reads the stored switch into this process's recorder.

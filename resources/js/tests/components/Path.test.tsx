@@ -26,6 +26,8 @@ describe('Path', () => {
         expect(code.textContent).toBe('src/http/orders.rs:41');
         expect(lines(code)).toEqual(['src', '/http', '/orders.rs:', '41']);
         expect(code.firstElementChild?.className).toContain('text-muted-foreground');
+        // A part wider than the line breaks anywhere, so a long name doesn't widen the page on a phone.
+        expect(code.firstElementChild?.className).toContain('wrap-anywhere');
     });
 
     it('keeps each part whole where it fits, also at a hyphen', () => {

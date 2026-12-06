@@ -30,7 +30,7 @@ export default function Queries({ queries, query, links }: QueriesProps) {
     }, [t, title, url, links.overview]);
 
     return (
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
             <PageHeader
                 title={title}
                 description={t('monitor.queries.hint')}

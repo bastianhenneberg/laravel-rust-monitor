@@ -7,7 +7,7 @@ All notable changes to this crate are documented here. The format follows
 
 ### Added
 
-- `MonitorServiceProvider` and the switch `recording`, stored application-wide under `monitor`, with `activate`,
+- `MonitorServiceProvider` and the switch, stored application-wide under the feature flag `monitor`, with `activate`,
   `deactivate` and `is_active`.
 - Counting in memory, written every ten seconds: pages by method and route pattern (count, failures, slow ones,
   total, maximum, an exponential histogram for percentiles), jobs by name, slow queries by their shape and where they
@@ -37,6 +37,9 @@ All notable changes to this crate are documented here. The format follows
   for each route and job once the hour is more than an hour over, so that a week's report stays under 100 ms with 100
   routes on two processes.
 - `monitor:issues`, `monitor:resolve`, `monitor:enable` and `monitor:disable` on the console.
+- An error group comes as a plain `issue::Issue`; the table behind it stays the package's own, so that no application
+  writes the columns grouping and mail rely on. The types the functions return and the choices they take are
+  `#[non_exhaustive]`, so that a figure or a choice can come later without a break.
 - Each write is one transaction: a write that fails counts nothing twice. Names longer than their columns are cut.
   A process writes a time bucket again only while it may still count, so a process gone quiet isn't counted twice
   once its hour is compacted.
