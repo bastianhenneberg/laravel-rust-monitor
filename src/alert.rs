@@ -14,111 +14,13 @@ use laravel::time::Timestamp;
 use crate::Monitor;
 use crate::http;
 use crate::recorder::{Fingerprint, Occurrences};
+use crate::text::MonitorText;
 use crate::viewer::MonitorViewer;
 
 /// How many mails on single errors go out in an hour; the rest wait for the mail after the hour.
 const MAILS_AN_HOUR: u32 = 5;
 /// How many hours the count of held groups stays in the cache, for a process to send it.
 const HELD_FOR: i64 = 3;
-
-/// A text of the monitor's mails, by a key to translate it under and its English. A placeholder `:name` in a
-/// translation takes the value of the same name from [`replacements`](Self::replacements).
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MailText {
-    /// The subject of the mail on an error that came up for the first time.
-    NewIssue {
-        /// Where it came up: a method and route, a job or a scheduled task.
-        origin: String,
-    },
-    /// The subject of the mail on an error that came back after it was resolved.
-    IssueBack {
-        /// Where it came back.
-        origin: String,
-    },
-    /// The subject of the mail after an hour with more new errors than get a mail of their own: a plural message by
-    /// its [`count`](Self::count).
-    MoreIssues {
-        /// How many came up without a mail of their own.
-        count: u64,
-    },
-    /// Why the mail after the hour lists no errors.
-    Explained,
-    /// The label of the error's type.
-    Error,
-    /// The label of where it happened.
-    Place,
-    /// The label of where in the code.
-    Code,
-    /// The label of the link to the monitor.
-    Open,
-}
-
-impl MailText {
-    /// Every key, for an application that checks it translates them all.
-    pub const KEYS: &'static [&'static str] = &[
-        "monitor.mail.new_issue",
-        "monitor.mail.issue_back",
-        "monitor.mail.more_issues",
-        "monitor.mail.explained",
-        "monitor.mail.error",
-        "monitor.mail.place",
-        "monitor.mail.code",
-        "monitor.mail.open",
-    ];
-
-    /// The key to translate it under, such as `monitor.mail.new_issue`.
-    #[must_use]
-    pub fn key(&self) -> &'static str {
-        match self {
-            MailText::NewIssue { .. } => "monitor.mail.new_issue",
-            MailText::IssueBack { .. } => "monitor.mail.issue_back",
-            MailText::MoreIssues { .. } => "monitor.mail.more_issues",
-            MailText::Explained => "monitor.mail.explained",
-            MailText::Error => "monitor.mail.error",
-            MailText::Place => "monitor.mail.place",
-            MailText::Code => "monitor.mail.code",
-            MailText::Open => "monitor.mail.open",
-        }
-    }
-
-    /// The number a plural message is chosen by; none for the others.
-    #[must_use]
-    pub fn count(&self) -> Option<u64> {
-        match self {
-            MailText::MoreIssues { count } => Some(*count),
-            _ => None,
-        }
-    }
-
-    /// The values of its placeholders, by name.
-    #[must_use]
-    pub fn replacements(&self) -> Vec<(&'static str, String)> {
-        match self {
-            MailText::NewIssue { origin } | MailText::IssueBack { origin } => vec![("origin", origin.clone())],
-            MailText::MoreIssues { count } => vec![("count", count.to_string())],
-            _ => Vec::new(),
-        }
-    }
-
-    /// The English.
-    #[must_use]
-    pub fn english(&self) -> String {
-        match self {
-            MailText::NewIssue { origin } => format!("New error in {origin}"),
-            MailText::IssueBack { origin } => format!("Error back in {origin}"),
-            MailText::MoreIssues { count: 1 } => "1 more new error".to_owned(),
-            MailText::MoreIssues { count } => format!("{count} more new errors"),
-            MailText::Explained => {
-                "More new errors came up in the last hour than the monitor mails about one by one.".to_owned()
-            }
-            MailText::Error => "Error".to_owned(),
-            MailText::Place => "Where".to_owned(),
-            MailText::Code => "In the code".to_owned(),
-            MailText::Open => "Open in the monitor".to_owned(),
-        }
-    }
-}
 
 /// A group to announce, as stored.
 #[derive(Debug, FromRow)]
@@ -224,21 +126,21 @@ pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
 fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due) -> IssueMail {
     let origin = issue.origin();
     let subject = recipient.translate(if issue.returned_at.is_some() {
-        MailText::IssueBack { origin: origin.clone() }
+        MonitorText::IssueBack { origin: origin.clone() }
     } else {
-        MailText::NewIssue { origin: origin.clone() }
+        MonitorText::NewIssue { origin: origin.clone() }
     });
     let mut body = format!(
         "{}: {}\n{}: {origin}\n",
-        recipient.translate(MailText::Error),
+        recipient.translate(MonitorText::Error),
         issue.exception_type,
-        recipient.translate(MailText::Place),
+        recipient.translate(MonitorText::Place),
     );
     if let Some(location) = &issue.code_location {
-        let _ = writeln!(body, "{}: {location}", recipient.translate(MailText::Code));
+        let _ = writeln!(body, "{}: {location}", recipient.translate(MonitorText::Code));
     }
     if let Ok(link) = route!(http::issue::<U>, issue.id) {
-        let _ = write!(body, "\n{}: {link}\n", recipient.translate(MailText::Open));
+        let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
     }
     IssueMail { subject, body }
 }
@@ -274,12 +176,12 @@ async fn mail_digest<U: MonitorViewer>(count: u64) -> laravel::Result<()> {
     for recipient in &U::monitor_recipients().await? {
         let mail = recipient
             .with_locale(async {
-                let mut body = format!("{}\n", recipient.translate(MailText::Explained));
+                let mut body = format!("{}\n", recipient.translate(MonitorText::Explained));
                 if let Ok(link) = route!(http::issues::<U>) {
-                    let _ = write!(body, "\n{}: {link}\n", recipient.translate(MailText::Open));
+                    let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
                 }
                 IssueMail {
-                    subject: recipient.translate(MailText::MoreIssues { count }),
+                    subject: recipient.translate(MonitorText::MoreIssues { count }),
                     body,
                 }
             })
@@ -291,39 +193,4 @@ async fn mail_digest<U: MonitorViewer>(count: u64) -> laravel::Result<()> {
 
 fn current_hour() -> i64 {
     laravel::now().timestamp().as_second().div_euclid(3600)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_text_has_its_key_listed() {
-        let texts = [
-            MailText::NewIssue { origin: String::new() },
-            MailText::IssueBack { origin: String::new() },
-            MailText::MoreIssues { count: 2 },
-            MailText::Explained,
-            MailText::Error,
-            MailText::Place,
-            MailText::Code,
-            MailText::Open,
-        ];
-
-        let keys: Vec<&str> = texts.iter().map(MailText::key).collect();
-        assert_eq!(keys, MailText::KEYS);
-    }
-
-    #[test]
-    fn the_english_fills_in_its_values() {
-        assert_eq!(
-            MailText::NewIssue { origin: "GET /".into() }.english(),
-            "New error in GET /"
-        );
-        assert_eq!(MailText::MoreIssues { count: 1 }.english(), "1 more new error");
-        assert_eq!(
-            MailText::MoreIssues { count: 3 }.replacements(),
-            [("count", "3".to_owned())]
-        );
-    }
 }

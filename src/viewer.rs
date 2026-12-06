@@ -3,7 +3,7 @@
 use laravel::auth::Authenticatable;
 use laravel::mail::Address;
 
-use crate::alert::MailText;
+use crate::text::MonitorText;
 
 /// The application's user type, as the monitor asks it: who may look at it, who gets the mail on a new error, in
 /// which language.
@@ -25,7 +25,7 @@ use crate::alert::MailText;
 ///         Address::from(self)
 ///     }
 ///
-///     fn translate(&self, text: MailText) -> String {
+///     fn translate(&self, text: MonitorText) -> String {
 ///         trans_choice_with(text.key(), text.count(), text.replacements())
 ///     }
 /// }
@@ -48,10 +48,10 @@ pub trait MonitorViewer: Authenticatable<Id = i64> {
         work
     }
 
-    /// A text of the monitor's mails, in their language: translate [`MailText::key`] with its
-    /// [`replacements`](MailText::replacements), and with its [`count`](MailText::count) where it has one. Without
+    /// A text of the monitor, in their language: translate [`MonitorText::key`] with its
+    /// [`replacements`](MonitorText::replacements), and with its [`count`](MonitorText::count) where it has one. Without
     /// translations, the English.
-    fn translate(&self, text: MailText) -> String {
+    fn translate(&self, text: MonitorText) -> String {
         text.english()
     }
 }

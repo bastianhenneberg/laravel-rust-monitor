@@ -4,6 +4,8 @@ mod commands;
 mod common;
 mod health;
 mod issues;
+#[cfg(feature = "mcp")]
+mod mcp;
 #[cfg(feature = "ui")]
 mod pages;
 mod reports;

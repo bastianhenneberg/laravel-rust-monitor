@@ -16,7 +16,7 @@ use laravel::time::Timestamp;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
 
-use laravel_rust_monitor::{MailText, MonitorServiceProvider, MonitorViewer};
+use laravel_rust_monitor::{MonitorServiceProvider, MonitorText, MonitorViewer};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -47,7 +47,7 @@ impl MonitorViewer for User {
         Address::new(&self.email)
     }
 
-    fn translate(&self, text: MailText) -> String {
+    fn translate(&self, text: MonitorText) -> String {
         text.english()
     }
 }
@@ -196,4 +196,139 @@ pub fn counting_queries() -> Arc<AtomicUsize> {
         counter.fetch_add(1, Ordering::SeqCst);
     });
     count
+}
+
+/// The application with the monitor's tools for MCP clients, in an area every token holder reaches, so that the
+/// tools alone keep out whoever may not look.
+#[cfg(feature = "mcp")]
+pub mod mcp {
+    use laravel::foundation::ApplicationBuilder;
+    use laravel::testing::TestResponse;
+    use laravel::testing::prelude::*;
+    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_mcp_access::{Access, McpAccessServiceProvider, McpArea, McpHolder, NewToken, Notice, issue};
+    use laravel_rust_monitor::mcp::MonitorHolder;
+    use serde_json::Value;
+
+    use super::{User, configure};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Monitor;
+
+    impl McpArea for Monitor {
+        const ALL: &'static [Self] = &[Monitor];
+
+        fn ability(self) -> Ability {
+            const MONITOR: Ability = Ability::new("monitor", "Monitor").preselected();
+            MONITOR
+        }
+    }
+
+    impl HasApiTokens for User {
+        type Key = i64;
+
+        async fn find_token_holder(kind: &str, id: i64) -> laravel::Result<Option<Self>> {
+            if kind != USER {
+                return Ok(None);
+            }
+            User::query().find(id).await
+        }
+
+        fn token_holder_id(&self) -> i64 {
+            self.id
+        }
+    }
+
+    impl McpHolder for User {
+        type Area = Monitor;
+
+        fn holder_name(&self) -> String {
+            self.name.clone()
+        }
+
+        fn may_use_mcp(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn may_reach(&self, _: Monitor) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn translate(&self, notice: Notice) -> String {
+            format!("[{}] {}", notice.key(), notice.english())
+        }
+    }
+
+    /// Robot stands for a holder who is no person, such as a service account.
+    impl MonitorHolder for User {
+        type Viewer = User;
+
+        fn monitor_viewer(&self) -> Option<&User> {
+            (self.name != "Robot").then_some(self)
+        }
+    }
+
+    pub fn configure_mcp() -> ApplicationBuilder {
+        configure()
+            .with_providers(|providers| {
+                providers.add(
+                    ApiTokensServiceProvider::new::<User>()
+                        .prefix("mon")
+                        .abilities(Abilities::new(laravel_rust_mcp_access::abilities::<Monitor>())),
+                );
+                providers.add(McpAccessServiceProvider::new(laravel_rust_monitor::mcp::tools::<User>(
+                    Monitor,
+                )));
+            })
+            .with_routing(|routing, _| {
+                routing.api(laravel_rust_mcp_access::routes::<User>).api_prefix("");
+            })
+    }
+
+    pub fn create_mcp() -> Application {
+        if mysql() {
+            return super::create();
+        }
+        configure_mcp().create()
+    }
+
+    /// Whether the tests run on MySQL, where laravel-rust-mcp-access 0.2.2 doesn't migrate: MySQL 8 refuses its check
+    /// on `mcp_actions`, which names a column a foreign key acts on. Until it does, the MCP tests run on PostgreSQL and
+    /// SQLite only.
+    pub fn mysql() -> bool {
+        std::env::var("DATABASE_URL").is_ok_and(|url| url.starts_with("mysql"))
+    }
+
+    /// A token of `user` that may change things.
+    pub async fn token(user: &User) -> laravel::Result<String> {
+        let new = NewToken {
+            name: "Laptop".to_owned(),
+            access: Access::ReadWrite,
+            areas: vec![Monitor],
+            expires_in_days: None,
+        };
+        Ok(issue(user, new).await?.plain_text_token.expose().to_owned())
+    }
+
+    /// A JSON-RPC request as an MCP client sends it.
+    pub async fn rpc(app: &Application, token: &str, method: &str, params: Value) -> TestResponse {
+        app.post("/mcp")
+            .header("authorization", format!("Bearer {token}"))
+            .header("mcp-protocol-version", "2025-11-25")
+            .json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+            .await
+    }
+
+    /// The result of calling `tool` with `arguments`.
+    pub async fn call(app: &Application, token: &str, tool: &str, arguments: Value) -> Value {
+        let response = rpc(
+            app,
+            token,
+            "tools/call",
+            json!({ "name": tool, "arguments": arguments }),
+        )
+        .await;
+        response.assert_ok();
+        response.json()["result"].take()
+    }
 }

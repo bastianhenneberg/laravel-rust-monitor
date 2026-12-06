@@ -19,7 +19,7 @@ All notable changes to this crate are documented here. The format follows
   resolved groups not seen again after 30 days, in batches.
 - A mail on a new error group, and on one that comes back after it was resolved, to the people
   `MonitorViewer::monitor_recipients` names, in their language through `MonitorViewer::translate` and the keys of
-  `MailText`. Sent from the tick, never from a request, once per group however many processes saw it, at most five an
+  `MonitorText`. Sent from the tick, never from a request, once per group however many processes saw it, at most five an
   hour; what goes over that comes as one mail after the hour. Plain text with `Auto-Submitted: auto-generated`
   (RFC 3834), naming the error's type, where it happened and the place in the code, never its message.
 - `MonitorServiceProvider` is generic over the application's user type, which implements `MonitorViewer`.
@@ -59,6 +59,13 @@ All notable changes to this crate are documented here. The format follows
 - The module `http` is public, so an application links to the monitor's pages with `route!`, such as
   `route!(laravel_rust_monitor::http::overview::<User>)` for a menu.
 - No percentile is shown above the longest time measured: the histogram's estimate is capped by it.
+- The `mcp` feature: the monitor's tools for MCP clients on laravel-rust-mcp-access, `mcp::tools(area)` in an area of
+  the application: `monitor_overview`, `monitor_issues_list`, `monitor_issue_show`, `monitor_issue_resolve`,
+  `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries` and `monitor_jobs`. The token's holder names
+  the person behind it through `MonitorHolder`; each tool asks the same `MonitorViewer::may_monitor` as the pages,
+  before it reads its arguments, answers "not found" to anyone who may not look, and answers what the page's JSON
+  does. Lists come under a name, such as `{ "routes": [...] }`. Resolving and reopening are logged. The descriptions
+  are `MonitorText`s, translated as the mails are.
 
 ### Known limits
 
@@ -71,4 +78,5 @@ All notable changes to this crate are documented here. The format follows
 - Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or 200 new error
   groups in one write, the rest are logged as a warning.
 - Beyond the last two hours, a report's period starts at a whole hour, as the hours are compacted.
+- The `mcp` feature needs PostgreSQL or SQLite for now: laravel-rust-mcp-access 0.2.2 doesn't migrate on MySQL 8.
 

@@ -44,14 +44,24 @@ tracing = "0.1"
 # ts-rs (MIT), as laravel-rust-permissions and the application's own page types: the types the pages show, in
 # TypeScript, for an application whose pages pass them on. Only with the `typescript` feature.
 ts-rs = { version = "12", optional = true }
+# The sibling package for MCP (MIT): tokens, areas, the log and the protocol, which the monitor's tools plug into
+# rather than speaking MCP themselves. Only with the `mcp` feature.
+laravel-rust-mcp-access = { version = "0.2.2", optional = true }
+# serde_json (MIT/Apache-2.0) comes with the framework and laravel-rust-mcp-access: a tool's schema and answer are JSON
+# values. Only with the `mcp` feature.
+serde_json = { version = "1", optional = true }
 
 [features]
 # The monitor's pages, rendered with Inertia, and `laravel monitor:ui`. Without it the same routes answer JSON.
 ui = ["laravel-rust/inertia"]
 # `ts_rs::TS` for the types the pages show.
 typescript = ["dep:ts-rs"]
+# The monitor's tools for MCP clients, on laravel-rust-mcp-access.
+mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]
 
 [dev-dependencies]
+# The tokens the MCP tests sign in with, as an application issues them.
+laravel-rust-api-tokens = "0.2"
 laravel-rust = { version = "0.2.0", default-features = false, features = [
     "database",
     "database-postgres",

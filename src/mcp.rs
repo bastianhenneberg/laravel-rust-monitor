@@ -1,0 +1,239 @@
+//! The monitor's tools for MCP clients, on laravel-rust-mcp-access: the same as the pages, through the same functions,
+//! for the same people.
+//!
+//! Each tool first asks the application whether the token's holder may look at the monitor, and answers "not found"
+//! to anyone who may not, before it reads its arguments. Resolving and reopening a group are logged by
+//! laravel-rust-mcp-access, as every tool that changes something.
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use laravel::prelude::*;
+use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, Tool, arguments};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::issue::{self, IssueFilter, IssueKind, IssueStatus};
+use crate::report::{self, Direction, Period, ReportFilter, TimingSort};
+use crate::text::MonitorText;
+use crate::viewer::{MonitorViewer, allowed};
+
+/// A holder of MCP tokens who may be someone the monitor asks: the application's user behind a token.
+///
+/// ```ignore
+/// impl MonitorHolder for User {
+///     type Viewer = User;
+///
+///     fn monitor_viewer(&self) -> Option<&User> {
+///         Some(self)
+///     }
+/// }
+/// ```
+pub trait MonitorHolder: McpHolder {
+    /// The application's user, who the monitor asks whether they may look.
+    type Viewer: MonitorViewer;
+
+    /// The person behind the token; none for a holder who is no person, such as a service account, whom the tools
+    /// answer "not found", since resolving a group names who did it.
+    fn monitor_viewer(&self) -> Option<&Self::Viewer>;
+
+    /// A tool's description in the holder's language: the person's translation, or the English without one.
+    fn describe(&self, text: MonitorText) -> String {
+        match self.monitor_viewer() {
+            Some(viewer) => viewer.translate(text),
+            None => text.english(),
+        }
+    }
+}
+
+/// The monitor's tools, in `area` of the application.
+///
+/// They are `monitor_overview`, `monitor_issues_list`, `monitor_issue_show`, `monitor_issue_resolve`,
+/// `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries` and `monitor_jobs`. Put them in an area only
+/// the people who may look at the monitor reach, so that nobody else sees them listed.
+#[must_use]
+pub fn tools<H: MonitorHolder>(area: H::Area) -> Vec<Arc<dyn Tool<H>>> {
+    Action::ALL
+        .iter()
+        .map(|&action| {
+            Arc::new(MonitorTool::<H> {
+                action,
+                area,
+                holder: PhantomData,
+            }) as Arc<dyn Tool<H>>
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Overview,
+    Issues,
+    Issue,
+    Resolve,
+    Reopen,
+    Routes,
+    Queries,
+    Jobs,
+}
+
+impl Action {
+    const ALL: [Self; 8] = [
+        Action::Overview,
+        Action::Issues,
+        Action::Issue,
+        Action::Resolve,
+        Action::Reopen,
+        Action::Routes,
+        Action::Queries,
+        Action::Jobs,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Action::Overview => "monitor_overview",
+            Action::Issues => "monitor_issues_list",
+            Action::Issue => "monitor_issue_show",
+            Action::Resolve => "monitor_issue_resolve",
+            Action::Reopen => "monitor_issue_reopen",
+            Action::Routes => "monitor_slow_routes",
+            Action::Queries => "monitor_slow_queries",
+            Action::Jobs => "monitor_jobs",
+        }
+    }
+
+    fn text(self) -> MonitorText {
+        match self {
+            Action::Overview => MonitorText::OverviewTool,
+            Action::Issues => MonitorText::IssuesTool,
+            Action::Issue => MonitorText::IssueTool,
+            Action::Resolve => MonitorText::ResolveTool,
+            Action::Reopen => MonitorText::ReopenTool,
+            Action::Routes => MonitorText::RoutesTool,
+            Action::Queries => MonitorText::QueriesTool,
+            Action::Jobs => MonitorText::JobsTool,
+        }
+    }
+
+    fn schema(self) -> Value {
+        let period =
+            json!({ "type": "string", "enum": [Period::Hour, Period::Day, Period::Week], "default": Period::Day });
+        let timings = json!({
+            "type": "object",
+            "properties": {
+                "period": period,
+                "sort": {
+                    "type": "string",
+                    "enum": [TimingSort::P95, TimingSort::P99, TimingSort::Count, TimingSort::Failures],
+                    "default": TimingSort::P95,
+                },
+                "direction": { "type": "string", "enum": [Direction::Desc, Direction::Asc], "default": Direction::Desc },
+            },
+        });
+        let group = json!({
+            "type": "object",
+            "properties": { "id": { "type": "integer", "minimum": 1 } },
+            "required": ["id"],
+        });
+        match self {
+            Action::Overview | Action::Queries => json!({ "type": "object", "properties": { "period": period } }),
+            Action::Issues => json!({
+                "type": "object",
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": [IssueStatus::Open, IssueStatus::Resolved, IssueStatus::All],
+                        "default": IssueStatus::Open,
+                    },
+                    "kind": { "type": "string", "enum": [IssueKind::Request, IssueKind::Job, IssueKind::Task] },
+                    "page": { "type": "integer", "minimum": 1, "default": 1 },
+                },
+            }),
+            Action::Issue | Action::Resolve | Action::Reopen => group,
+            Action::Routes | Action::Jobs => timings,
+        }
+    }
+
+    /// Asks for the right first, then reads the arguments, then does what the page does.
+    async fn run<H: MonitorHolder>(self, holder: &H, input: Value) -> laravel::Result<Value> {
+        let viewer = holder.monitor_viewer().or_abort(404)?;
+        allowed(viewer).await?;
+        match self {
+            Action::Overview => {
+                let filter: ReportFilter = arguments(input).await?;
+                answer(report::overview(viewer, filter.period.unwrap_or_default()).await?)
+            }
+            Action::Issues => answer(issue::list(viewer, &arguments::<IssueFilter>(input).await?).await?),
+            Action::Issue => answer(issue::show(viewer, group(input).await?).await?),
+            Action::Resolve => answer(issue::resolve(viewer, group(input).await?).await?),
+            Action::Reopen => answer(issue::reopen(viewer, group(input).await?).await?),
+            Action::Routes => named("routes", report::routes(viewer, &arguments(input).await?).await?),
+            Action::Queries => {
+                let filter: ReportFilter = arguments(input).await?;
+                named(
+                    "queries",
+                    report::queries(viewer, filter.period.unwrap_or_default()).await?,
+                )
+            }
+            Action::Jobs => answer(report::jobs(viewer, &arguments(input).await?).await?),
+        }
+    }
+}
+
+struct MonitorTool<H: McpHolder> {
+    action: Action,
+    area: H::Area,
+    holder: PhantomData<fn() -> H>,
+}
+
+impl<H: MonitorHolder> Tool<H> for MonitorTool<H> {
+    fn name(&self) -> &'static str {
+        self.action.name()
+    }
+
+    fn area(&self) -> H::Area {
+        self.area
+    }
+
+    fn effect(&self) -> Effect {
+        match self.action {
+            Action::Resolve | Action::Reopen => Effect::Updates,
+            _ => Effect::Reads,
+        }
+    }
+
+    fn description(&self, user: &H) -> String {
+        user.describe(self.action.text())
+    }
+
+    fn input_schema(&self) -> Map<String, Value> {
+        match self.action.schema() {
+            Value::Object(schema) => schema,
+            _ => Map::new(),
+        }
+    }
+
+    fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
+        Box::pin(self.action.run(user, arguments))
+    }
+}
+
+/// The group a tool works on.
+#[laravel::input]
+struct Group {
+    #[validate(required, min_value(1))]
+    id: Option<i64>,
+}
+
+async fn group(input: Value) -> laravel::Result<i64> {
+    Ok(arguments::<Group>(input).await?.id.unwrap_or_default())
+}
+
+fn answer(value: impl Serialize) -> laravel::Result<Value> {
+    Ok(serde_json::to_value(value)?)
+}
+
+/// A list under `name`: clients take only an object as structured content.
+fn named(name: &str, list: impl Serialize) -> laravel::Result<Value> {
+    Ok(json!({ name: answer(list)? }))
+}

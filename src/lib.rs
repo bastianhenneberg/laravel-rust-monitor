@@ -35,12 +35,15 @@ mod hooks;
 pub mod http;
 pub mod issue;
 mod masking;
+#[cfg(feature = "mcp")]
+pub mod mcp;
 mod recorder;
 pub mod report;
 mod settings;
 mod switch;
 #[cfg(test)]
 mod tests;
+mod text;
 #[cfg(feature = "ui")]
 mod ui;
 mod viewer;
@@ -61,9 +64,9 @@ use laravel::schedule::events::{ScheduledTaskFailed, ScheduledTaskFinished, Sche
 use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
-pub use alert::MailText;
 pub use health::{HealthSnapshot, snapshot};
 pub use switch::{activate, deactivate, is_active, recording};
+pub use text::MonitorText;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 pub use viewer::MonitorViewer;

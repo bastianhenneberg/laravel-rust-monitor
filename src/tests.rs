@@ -18,7 +18,7 @@ use laravel::time::Timestamp;
 use crate::alert::IssueMail;
 use crate::histogram::Histogram;
 use crate::recorder::{Place, Window};
-use crate::{MailText, Monitor, MonitorServiceProvider, MonitorViewer};
+use crate::{Monitor, MonitorServiceProvider, MonitorText, MonitorViewer};
 
 laravel::db::migrations!(fn test_migrations = "tests/migrations");
 
@@ -152,15 +152,15 @@ impl MonitorViewer for Admin {
         ]))
     }
 
-    fn translate(&self, text: MailText) -> String {
+    fn translate(&self, text: MonitorText) -> String {
         if !self.german {
             return text.english();
         }
         match text {
-            MailText::NewIssue { origin } => format!("Neuer Fehler in {origin}"),
-            MailText::IssueBack { origin } => format!("Fehler wieder da in {origin}"),
-            MailText::MoreIssues { count } => format!("{count} weitere neue Fehler"),
-            MailText::Open => "Im Monitor öffnen".to_owned(),
+            MonitorText::NewIssue { origin } => format!("Neuer Fehler in {origin}"),
+            MonitorText::IssueBack { origin } => format!("Fehler wieder da in {origin}"),
+            MonitorText::MoreIssues { count } => format!("{count} weitere neue Fehler"),
+            MonitorText::Open => "Im Monitor öffnen".to_owned(),
             other => other.english(),
         }
     }
