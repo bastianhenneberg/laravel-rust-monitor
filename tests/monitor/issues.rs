@@ -208,3 +208,25 @@ async fn a_group_is_resolved_by_who_asked_and_opened_again(app: Application) -> 
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn the_json_page_links_keep_the_filters(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    for hours in 1..=26 {
+        issue("/invoices", hours).await?;
+    }
+
+    let response = app
+        .get("/admin/monitor/issues?status=all&kind=request")
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await;
+
+    let next = response.json()["next_page_url"].as_str().unwrap_or_default().to_owned();
+    assert!(
+        next.ends_with("/admin/monitor/issues?status=all&kind=request&page=2"),
+        "{next}"
+    );
+
+    Ok(())
+}

@@ -65,7 +65,7 @@ pub async fn issues<U: MonitorViewer>(
     Query(filter): Query<IssueFilter>,
     request: Request,
 ) -> laravel::Result<Response> {
-    let found = issue::list(&*viewer, &filter).await?;
+    let found = issue::list(&*viewer, &filter).await?.with_query_string();
     answer(&request, "vendor/monitor/Issues", found, |found| {
         let (pages, issues) = Pages::of(found);
         Ok(IssuesPage {
@@ -280,7 +280,7 @@ fn listed<U: MonitorViewer>(issues: Vec<Issue>) -> laravel::Result<Vec<Listed>> 
         .collect()
 }
 
-/// One page of a list, with the links to its neighbours keeping the filters.
+/// One page of a list, with the links to its neighbours.
 #[derive(Serialize)]
 struct Pages {
     current: u64,
@@ -292,7 +292,6 @@ struct Pages {
 
 impl Pages {
     fn of<T>(found: Paginator<T>) -> (Self, Vec<T>) {
-        let found = found.with_query_string();
         let pages = Pages {
             current: found.current_page(),
             last: found.last_page(),

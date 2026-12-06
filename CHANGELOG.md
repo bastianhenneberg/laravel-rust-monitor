@@ -27,7 +27,7 @@ All notable changes to this crate are documented here. The format follows
   `slow_jobs_after`, `ignore_route`, `ignore_table`, `keep_measurements_for`, `keep_issue_history_for` and `without_mail`.
 - `routes::<User>()`, the monitor's pages as JSON, mounted under a prefix the application chooses: the overview, the
   error groups with their hourly history, resolving them and opening them again, routes and jobs with their
-  percentiles, and slow queries. Behind the framework's `Authenticate`; to anyone `MonitorViewer::may_monitor` refuses
+  percentiles, and slow queries; the links to other pages of a list keep its filters. Behind the framework's `Authenticate`; to anyone `MonitorViewer::may_monitor` refuses
   they answer `404` before reading their input. The mails link to these pages where they are mounted.
 - The same as functions for an application's own pages or tools: `issue::list`, `show`, `resolve` and `reopen`,
   `report::overview`, `routes`, `queries` and `jobs`, each asking `MonitorViewer::may_monitor` first.
@@ -64,7 +64,8 @@ All notable changes to this crate are documented here. The format follows
   `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries` and `monitor_jobs`. The token's holder names
   the person behind it through `MonitorHolder`; each tool asks the same `MonitorViewer::may_monitor` as the pages,
   before it reads its arguments, answers "not found" to anyone who may not look, and answers what the page's JSON
-  does. Lists come under a name, such as `{ "routes": [...] }`. Resolving and reopening are logged. The descriptions
+  does. Lists come under a name, such as `{ "routes": [...] }`; the error groups come a page at a time with
+  `current_page`, `last_page`, `per_page` and `total`, and the next page through the argument `page`. Resolving and reopening are logged. The descriptions
   are `MonitorText`s, translated as the mails are.
 
 ### Known limits

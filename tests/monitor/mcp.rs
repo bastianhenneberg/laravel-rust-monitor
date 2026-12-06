@@ -149,6 +149,12 @@ async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<(
         .map(|group| &group["origin"])
         .collect();
     assert_eq!(origins, [&json!("/orders"), &json!("/invoices")]);
+    let page: Vec<&str> = listed["structuredContent"]
+        .as_object()
+        .into_iter()
+        .flat_map(|page| page.keys().map(String::as_str))
+        .collect();
+    assert_eq!(page, ["data", "current_page", "last_page", "per_page", "total"]);
 
     let shown = call(&app, &token, "monitor_issue_show", json!({ "id": orders })).await;
     assert_eq!(shown["structuredContent"]["issue"]["id"], json!(orders));
@@ -166,6 +172,39 @@ async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<(
 
     // Reading changes nothing, so nothing of it is logged...
     assert_eq!(McpAction::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_client_pages_through_the_groups_by_the_argument(app: Application) -> laravel::Result<()> {
+    if mysql() {
+        return Ok(());
+    }
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+    for hours in 1..=26 {
+        issue("/invoices", hours).await?;
+    }
+    let oldest = issue("/orders", 27).await?;
+
+    let first = call(&app, &token, "monitor_issues_list", json!({})).await;
+    let first = &first["structuredContent"];
+    assert_eq!(first["data"].as_array().map(Vec::len), Some(25));
+    assert_eq!(
+        (
+            &first["current_page"],
+            &first["last_page"],
+            &first["per_page"],
+            &first["total"]
+        ),
+        (&json!(1), &json!(2), &json!(25), &json!(27))
+    );
+
+    let second = call(&app, &token, "monitor_issues_list", json!({ "page": 2 })).await;
+    assert_eq!(second["structuredContent"]["current_page"], json!(2));
+    assert_eq!(second["structuredContent"]["data"][1]["id"], json!(oldest));
+    assert!(!second.to_string().contains("page="), "{second}");
 
     Ok(())
 }

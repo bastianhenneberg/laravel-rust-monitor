@@ -8,12 +8,13 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, Tool, arguments};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::issue::{self, IssueFilter, IssueKind, IssueStatus};
+use crate::issue::{self, Issue, IssueFilter, IssueKind, IssueStatus};
 use crate::report::{self, Direction, Period, ReportFilter, TimingSort};
 use crate::text::MonitorText;
 use crate::viewer::{MonitorViewer, allowed};
@@ -163,7 +164,9 @@ impl Action {
                 let filter: ReportFilter = arguments(input).await?;
                 answer(report::overview(viewer, filter.period.unwrap_or_default()).await?)
             }
-            Action::Issues => answer(issue::list(viewer, &arguments::<IssueFilter>(input).await?).await?),
+            Action::Issues => answer(IssuesPage::of(
+                issue::list(viewer, &arguments::<IssueFilter>(input).await?).await?,
+            )),
             Action::Issue => answer(issue::show(viewer, group(input).await?).await?),
             Action::Resolve => answer(issue::resolve(viewer, group(input).await?).await?),
             Action::Reopen => answer(issue::reopen(viewer, group(input).await?).await?),
@@ -215,6 +218,29 @@ impl<H: MonitorHolder> Tool<H> for MonitorTool<H> {
 
     fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
         Box::pin(self.action.run(user, arguments))
+    }
+}
+
+/// One page of error groups without the page's URLs, which lead nowhere for a client: it asks for another page with
+/// the argument `page`.
+#[derive(Serialize)]
+struct IssuesPage {
+    data: Vec<Issue>,
+    current_page: u64,
+    last_page: u64,
+    per_page: u64,
+    total: u64,
+}
+
+impl IssuesPage {
+    fn of(found: Paginator<Issue>) -> Self {
+        IssuesPage {
+            current_page: found.current_page(),
+            last_page: found.last_page(),
+            per_page: found.per_page(),
+            total: found.total(),
+            data: found.into_items(),
+        }
     }
 }
 
