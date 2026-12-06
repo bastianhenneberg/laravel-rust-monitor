@@ -65,8 +65,10 @@ All notable changes to this crate are documented here. The format follows
   the person behind it through `MonitorHolder`; each tool asks the same `MonitorViewer::may_monitor` as the pages,
   before it reads its arguments, answers "not found" to anyone who may not look, and answers what the page's JSON
   does. Lists come under a name, such as `{ "routes": [...] }`; the error groups come a page at a time with
-  `current_page`, `last_page`, `per_page` and `total`, and the next page through the argument `page`. Resolving and reopening are logged. The descriptions
-  are `MonitorText`s, translated as the mails are.
+  `current_page`, `last_page`, `per_page` and `total`, and the next page through the argument `page`. Resolving and
+  reopening are logged. The descriptions are `MonitorText`s, translated as the mails are.
+- A README in English and German: installing, the settings, who may look, the pages, mail, MCP, the health snapshot,
+  the console and the limits.
 
 ### Known limits
 

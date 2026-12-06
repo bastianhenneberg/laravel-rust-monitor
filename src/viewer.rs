@@ -26,7 +26,10 @@ use crate::text::MonitorText;
 ///     }
 ///
 ///     fn translate(&self, text: MonitorText) -> String {
-///         trans_choice_with(text.key(), text.count(), text.replacements())
+///         match text.count() {
+///             Some(count) => trans_choice(text.key(), count, text.replacements()),
+///             None => trans_with(text.key(), text.replacements()),
+///         }
 ///     }
 /// }
 /// ```
