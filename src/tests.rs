@@ -970,6 +970,68 @@ async fn a_new_group_two_processes_write_is_announced_as_new(app: Application) {
     mails.assert_queued_where::<IssueMail>(|mail| mail.subject() == "New error in sync");
 }
 
+/// The application while nobody is there to mail: its only administrator left, say.
+#[derive(Clone)]
+struct Unattended;
+
+impl Authenticatable for Unattended {
+    type Id = i64;
+
+    fn auth_id(&self) -> i64 {
+        0
+    }
+
+    fn auth_password(&self) -> Option<&PasswordHash> {
+        None
+    }
+
+    fn remember_token(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl MonitorViewer for Unattended {
+    fn may_monitor(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(true))
+    }
+
+    fn mail_address(&self) -> Address {
+        Address::new("nobody@example.com")
+    }
+
+    fn monitor_recipients() -> impl Future<Output = laravel::Result<Vec<Self>>> + Send {
+        std::future::ready(Ok(Vec::new()))
+    }
+}
+
+#[laravel::test(app = create)]
+async fn a_group_written_while_nobody_is_there_to_mail_is_announced_once_someone_is(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    let monitor = app.resolve::<Monitor>().await;
+    let error = laravel::Error::from(std::io::Error::other("y"));
+    let place = || Place::Task { name: "sync".into() };
+
+    monitor
+        .recorder
+        .record_error(&error, place(), laravel::now().timestamp());
+    let written = crate::writer::write(&monitor).await.unwrap();
+    crate::alert::announce::<Unattended>(&monitor, &written.issues)
+        .await
+        .unwrap();
+    mails.assert_nothing_sent();
+
+    monitor
+        .recorder
+        .record_error(&error, place(), laravel::now().timestamp());
+    let written = crate::writer::write(&monitor).await.unwrap();
+    crate::alert::announce::<Admin>(&monitor, &written.issues)
+        .await
+        .unwrap();
+    mails.assert_queued_times::<IssueMail>(2);
+    mails.assert_queued_where::<IssueMail>(|mail| mail.subject() == "New error in sync");
+}
+
 #[laravel::test(app = create)]
 async fn held_back_groups_of_every_hour_reach_the_mail_after_it(app: Application) {
     let mails = mail::fake();

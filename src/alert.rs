@@ -93,9 +93,13 @@ async fn announce_groups<U: MonitorViewer>(written: &HashMap<Fingerprint, Occurr
     if due.is_empty() {
         return Ok(());
     }
+    // Without anyone to mail, the groups stay unannounced, for the next time they fail.
     let recipients = U::monitor_recipients().await?;
+    if recipients.is_empty() {
+        return Ok(());
+    }
     for issue in due {
-        if !claim(issue.id).await? || recipients.is_empty() {
+        if !claim(issue.id).await? {
             continue;
         }
         if rate_limit::attempt("monitor:mail", Limit::per_hour(MAILS_AN_HOUR))
