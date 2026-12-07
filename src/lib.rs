@@ -1,6 +1,9 @@
 //! Watches a Laravel for Rust application in production, from inside the application: errors of real users grouped
 //! by where they happen, slow pages with their percentiles, slow queries and failed jobs.
 //!
+//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
+//! comes with a new minor version (0.x) and a note in CHANGELOG.md.
+//!
 //! Every request, query and job is counted in the process's memory; a tick writes the counts to the application's
 //! own database every few seconds, outside any request. What is kept is the shape of what happened, never its
 //! values: route patterns instead of paths, queries with placeholders, error messages with every value masked.
