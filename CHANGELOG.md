@@ -3,6 +3,16 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.2.0] - 2026-12-07
+
+Updating from 0.1.0: with the feature `mcp`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens to `0.3`
+along with it, and run `laravel migrate` for the column the API tokens gain. Without the feature nothing changes.
+
+### Changed
+
+- The feature `mcp` takes laravel-rust-mcp-access 0.3. `mcp::tools` returns that package's `Tool`, so this is a
+  breaking release for applications with the feature, though their code doesn't change.
+
 ## [0.1.0] - 2026-12-06
 
 ### Added

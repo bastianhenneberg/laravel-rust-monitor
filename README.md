@@ -29,7 +29,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, and `laravel monitor:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with a `Monitor` prefix (`MonitorIssue`, `MonitorOverview`, …). |
-| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.2.3 or newer. |
+| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.3. |
 
 ## 1. Install
 
