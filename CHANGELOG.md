@@ -3,6 +3,13 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.2.1] - 2026-12-07
+
+### Fixed
+
+- A new error group written while there is nobody to mail stays unannounced and is mailed the next time it fails,
+  instead of never.
+
 ## [0.2.0] - 2026-12-07
 
 Updating from 0.1.0: with the feature `mcp`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens to `0.3`
