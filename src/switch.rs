@@ -9,8 +9,9 @@ use crate::Monitor;
 ///
 /// Off, the monitor is gone: every hook returns after reading one atomic value, so nothing is counted, written or
 /// sent; its routes answer `404`, [`menu`](crate::menu) lists nothing, and its MCP tools are missing. What is stored
-/// stays, and is there again once it is back on. Switch it with [`activate`] and [`deactivate`], which take effect in the calling
-/// process at once and in every other server process and queue worker with its next write, within seconds.
+/// stays, and is there again once it is back on. Switch it with [`activate`] and [`deactivate`], which take effect in
+/// the calling process at once and in every other server process and queue worker with its next write, within
+/// seconds.
 #[flag(name = "monitor")]
 pub(crate) fn switched_on() -> bool {
     false
