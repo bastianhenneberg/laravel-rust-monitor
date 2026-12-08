@@ -43,6 +43,7 @@ pub mod issue;
 mod masking;
 #[cfg(feature = "mcp")]
 pub mod mcp;
+mod menu;
 mod recorder;
 pub mod report;
 mod settings;
@@ -71,6 +72,7 @@ use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
 pub use health::{HealthSnapshot, snapshot};
+pub use menu::{MenuItem, menu};
 pub use switch::{activate, deactivate, is_active};
 pub use text::MonitorText;
 #[cfg(feature = "ui")]
@@ -120,7 +122,8 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// `/monitor/jobs`.
 ///
 /// Mount them among the application's web routes under the prefix it chooses. Who may see them, the application
-/// answers through [`MonitorViewer::may_monitor`]; to anyone else they answer `404`.
+/// answers through [`MonitorViewer::may_monitor`]; to anyone else, and while the monitor is
+/// [switched off](deactivate), they answer `404`.
 ///
 /// ```ignore
 /// routing.web(|route| {
@@ -130,6 +133,7 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 pub fn routes<U: MonitorViewer>(route: &mut Router) {
     route
         .prefix("/monitor")
+        .middleware(switch::while_switched_on())
         .middleware(Authenticate)
         .middleware(http::MayMonitor::<U>::new())
         .group(|route| {
@@ -223,6 +227,14 @@ impl<U> MonitorServiceProvider<U> {
         self
     }
 
+    /// Prune every day at `time`, `HH:MM` in UTC; 03:17 unless set. The monitor schedules `monitor:prune` itself, on
+    /// one runner. An invalid time keeps the application from starting.
+    #[must_use]
+    pub fn prune_daily_at(mut self, time: impl Into<String>) -> Self {
+        self.settings.prune_at = time.into();
+        self
+    }
+
     /// Send no mail on new errors; they are still recorded and shown.
     #[must_use]
     pub fn without_mail(mut self) -> Self {
@@ -252,7 +264,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         app.discover(env!("CARGO_CRATE_NAME"));
         app.schedule()
             .command("monitor:prune")
-            .daily_at("03:17")
+            .daily_at(&self.settings.prune_at)
             .on_one_runner();
         app.schedule().command("monitor:compact").hourly_at(7).on_one_runner();
 

@@ -16,6 +16,7 @@ pub(crate) struct Settings {
     pub(crate) keep_measurements: Duration,
     pub(crate) keep_history: Duration,
     pub(crate) mail: bool,
+    pub(crate) prune_at: String,
 }
 
 impl Default for Settings {
@@ -32,6 +33,7 @@ impl Default for Settings {
             keep_measurements: Duration::from_secs(14 * DAY),
             keep_history: Duration::from_secs(30 * DAY),
             mail: true,
+            prune_at: "03:17".to_owned(),
         }
     }
 }

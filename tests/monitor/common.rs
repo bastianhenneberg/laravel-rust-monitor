@@ -52,8 +52,15 @@ impl MonitorViewer for User {
     }
 }
 
+/// Switches the monitor on, off until then, so its pages and tools are there.
+pub async fn switched_on() -> laravel::Result<()> {
+    laravel_rust_monitor::activate().await
+}
+
 impl User {
+    /// The administrator, in an installation whose monitor is [switched on](switched_on).
     pub async fn admin() -> laravel::Result<Self> {
+        switched_on().await?;
         create!(User {
             name: "Ada",
             email: "ada@example.com",
@@ -63,7 +70,9 @@ impl User {
         .await
     }
 
+    /// A member who may not look, in an installation whose monitor is [switched on](switched_on).
     pub async fn member() -> laravel::Result<Self> {
+        switched_on().await?;
         create!(User {
             name: "Bob",
             email: "bob@example.com",
@@ -74,14 +83,19 @@ impl User {
 }
 
 pub fn configure() -> ApplicationBuilder {
+    configure_with(MonitorServiceProvider::<User>::new)
+}
+
+/// The test application with the monitor registered as `provider` makes it.
+pub fn configure_with(provider: fn() -> MonitorServiceProvider<User>) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
-        .with_providers(|providers| {
-            providers.add(MonitorServiceProvider::<User>::new());
+        .with_providers(move |providers| {
+            providers.add(provider());
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
@@ -236,6 +250,14 @@ pub mod mcp {
 
         fn token_holder_id(&self) -> i64 {
             self.id
+        }
+
+        fn may_use_tokens(&self) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
+        }
+
+        fn may_grant(&self, _: &Ability) -> impl Future<Output = laravel::Result<bool>> + Send {
+            std::future::ready(Ok(true))
         }
     }
 

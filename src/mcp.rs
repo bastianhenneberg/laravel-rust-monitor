@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
-use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, Tool, arguments};
+use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn, Tool, arguments};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -218,6 +218,10 @@ impl<H: MonitorHolder> Tool<H> for MonitorTool<H> {
 
     fn call<'a>(&'a self, user: &'a H, arguments: Value, _: &'a McpRequest) -> Called<'a> {
         Box::pin(self.action.run(user, arguments))
+    }
+
+    fn is_switched_on(&self) -> SwitchedOn<'_> {
+        Box::pin(crate::is_active())
     }
 }
 

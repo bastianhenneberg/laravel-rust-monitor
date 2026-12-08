@@ -57,3 +57,27 @@ async fn open_groups_are_listed_and_resolved_on_the_console(app: Application) ->
 
     Ok(())
 }
+
+fn pruning_at_dawn() -> Application {
+    common::configure_with(|| laravel_rust_monitor::MonitorServiceProvider::new().prune_daily_at("05:35")).create()
+}
+
+#[laravel::test(app = pruning_at_dawn)]
+async fn the_pruning_runs_at_the_time_the_application_set(app: Application) -> laravel::Result<()> {
+    let listed = app.command("schedule:list --json").await;
+    listed.assert_successful();
+    let tasks: Vec<serde_json::Value> = serde_json::from_str(listed.output().trim())?;
+
+    let times: Vec<&str> = tasks
+        .iter()
+        .filter(|task| {
+            task["command"]
+                .as_str()
+                .is_some_and(|command| command.ends_with(" monitor:prune"))
+        })
+        .filter_map(|task| task["expression"].as_str())
+        .collect();
+    assert!(times.contains(&"35 5 * * *"), "{times:?}");
+
+    Ok(())
+}

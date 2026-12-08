@@ -77,7 +77,7 @@ Without settings, a page is slow from 1 s, a query from 100 ms and a job from 5 
 | `keep_issue_history_for(duration)` | How long the hourly error counts, and resolved groups that didn't come back, are kept. Open groups stay until someone resolves them. |
 | `without_mail()` | Sends no mail; errors are still recorded and shown. |
 
-The provider schedules `monitor:prune` daily at 03:17 and `monitor:compact` hourly, each on one runner, so run your scheduler as usual.
+The provider schedules `monitor:prune` daily at 03:17 UTC, or at the time `prune_daily_at("HH:MM")` sets, and `monitor:compact` hourly, each on one runner, so run your scheduler as usual.
 
 ## 3. Migrate
 
@@ -143,7 +143,9 @@ laravel monitor:enable
 laravel monitor:disable
 ```
 
-From your own code, `laravel_rust_monitor::activate()`, `deactivate()` and `is_active()` do the same, such as behind a switch on an administrator's page. The calling process follows at once, every other server process and queue worker with its next write, within seconds. What was recorded stays when it is switched off, and can still be looked at.
+From your own code, `laravel_rust_monitor::activate()`, `deactivate()` and `is_active()` do the same, such as behind a switch on an administrator's page. The calling process follows at once, every other server process and queue worker with its next write, within seconds. Off, the monitor is gone: its pages answer `404`, `menu()` lists nothing and its tools are missing. What was recorded stays, and is there again once it is on.
+
+`laravel_rust_monitor::menu::<User>().await?` lists the monitor's page for your menu, with its label key, link and flag; show it to whom `may_monitor` says yes.
 
 ## Pages
 
@@ -210,7 +212,7 @@ Each tool asks `may_monitor` before it reads its arguments and answers "not foun
 | `monitor:enable`, `monitor:disable` | Switches the monitor on or off for the whole installation. |
 | `monitor:issues` | Lists the open error groups. |
 | `monitor:resolve {id}` | Resolves an error group, by nobody. |
-| `monitor:prune` | Deletes what is past its keeping, in batches. Scheduled daily. |
+| `monitor:prune` | Deletes what is past its keeping, in batches. Scheduled daily by the package. |
 | `monitor:compact` | Makes one row per route and job from an hour's ten-minute buckets of every process. Scheduled hourly. |
 | `monitor:ui` | Writes the pages into `resources/js` (with `ui`). |
 

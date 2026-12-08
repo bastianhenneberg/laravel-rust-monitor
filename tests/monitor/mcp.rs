@@ -273,3 +273,26 @@ async fn resolution(group: i64) -> laravel::Result<Option<Option<i64>>> {
         .await?;
     Ok(rows.first().and_then(|(at, by)| at.map(|_| *by)))
 }
+
+#[laravel::test(app = create_mcp)]
+async fn switched_off_the_tools_are_gone(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+    laravel_rust_monitor::deactivate().await?;
+
+    let listed = rpc(&app, &token, "tools/list", json!({})).await.json();
+    assert_eq!(listed["result"]["tools"], json!([]));
+    let answer = rpc(
+        &app,
+        &token,
+        "tools/call",
+        json!({ "name": "monitor_overview", "arguments": {} }),
+    )
+    .await;
+    assert_eq!(
+        answer.json()["error"]["message"],
+        json!("Unknown tool: monitor_overview")
+    );
+
+    Ok(())
+}

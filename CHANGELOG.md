@@ -3,6 +3,30 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-08
+
+Switched off, the monitor is gone, not only silent: its pages answer `404` and its tools are missing.
+
+### Upgrading
+
+1. Raise the dependency to `0.3`. With the feature `mcp`, raise laravel-rust-mcp-access and laravel-rust-api-tokens to
+   `0.4` along with it; their changelogs say what a holder and an administration now answer.
+2. Look at what was recorded only while the monitor is on: off, its pages answer `404`. Switch it on with
+   `activate()` or `monitor:enable`.
+3. Show the monitor in your menu with `menu::<User>().await?` instead of a link of your own, if you like.
+
+### Added
+
+- `menu::<U>()`: the monitor's page for the application's menu, none while it is off.
+- `prune_daily_at` on the provider: when `monitor:prune` runs, 03:17 UTC unless set.
+
+### Changed
+
+- Off, the routes answer `404`, through the framework's `RequireFeature` in front of `Authenticate`, and the MCP
+  tools are missing from `tools/list`, through laravel-rust-mcp-access's `Tool::is_switched_on`. What was recorded
+  stays, and is there again once the monitor is on.
+- Requires laravel-rust-mcp-access 0.4 with `mcp`.
+
 ## [0.2.1] - 2026-12-07
 
 ### Fixed

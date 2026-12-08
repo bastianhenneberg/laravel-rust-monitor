@@ -15,6 +15,7 @@ const PAGES: [&str; 6] = [
 
 #[laravel::test(app = common::create)]
 async fn a_guest_is_asked_to_sign_in(app: Application) -> laravel::Result<()> {
+    common::switched_on().await?;
     for page in PAGES {
         app.get(page)
             .header("accept", "application/json")
@@ -227,6 +228,42 @@ async fn the_json_page_links_keep_the_filters(app: Application) -> laravel::Resu
         next.ends_with("/admin/monitor/issues?status=all&kind=request&page=2"),
         "{next}"
     );
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn switched_off_the_monitor_is_gone_and_comes_back_with_what_it_kept(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let id = issue("/orders/{order}", 1).await?;
+    laravel_rust_monitor::deactivate().await?;
+
+    for page in PAGES {
+        app.get(page)
+            .header("accept", "application/json")
+            .acting_as(&ada)
+            .await
+            .assert_not_found();
+    }
+    app.post(format!("/admin/monitor/issues/{id}/resolution"))
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await
+        .assert_not_found();
+    assert_eq!(laravel_rust_monitor::menu::<User>().await?, Vec::new());
+
+    laravel_rust_monitor::activate().await?;
+    app.get(format!("/admin/monitor/issues/{id}"))
+        .header("accept", "application/json")
+        .acting_as(&ada)
+        .await
+        .assert_ok();
+    let [item] = laravel_rust_monitor::menu::<User>()
+        .await?
+        .try_into()
+        .expect("one page");
+    assert_eq!((item.label, item.flag), ("monitor.title", "monitor"));
+    assert!(item.href.ends_with("/admin/monitor"), "{}", item.href);
 
     Ok(())
 }

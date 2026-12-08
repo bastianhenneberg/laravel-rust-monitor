@@ -77,7 +77,7 @@ Ohne Einstellungen ist eine Seite ab 1 s langsam, eine Abfrage ab 100 ms und ein
 | `keep_issue_history_for(dauer)` | Wie lange die stündlichen Fehlerzahlen und erledigte Gruppen, die nicht wiederkamen, bleiben. Offene Gruppen bleiben, bis jemand sie erledigt. |
 | `without_mail()` | Schickt keine Mail; Fehler werden weiter festgehalten und gezeigt. |
 
-Der Provider plant `monitor:prune` täglich um 03:17 und `monitor:compact` stündlich, jeweils auf einem Runner; lass deinen Scheduler also wie gewohnt laufen.
+Der Provider plant `monitor:prune` täglich um 03:17 UTC, oder zur Zeit, die `prune_daily_at("HH:MM")` setzt, und `monitor:compact` stündlich, jeweils auf einem Runner; lass deinen Scheduler also wie gewohnt laufen.
 
 ## 3. Migrieren
 
@@ -143,7 +143,9 @@ laravel monitor:enable
 laravel monitor:disable
 ```
 
-Aus deinem eigenen Code tun `laravel_rust_monitor::activate()`, `deactivate()` und `is_active()` dasselbe, etwa hinter einem Schalter auf einer Administrationsseite. Der aufrufende Prozess folgt sofort, jeder andere Serverprozess und Queue-Worker mit seinem nächsten Schreiben, binnen Sekunden. Was festgehalten wurde, bleibt beim Ausschalten und lässt sich weiter ansehen.
+Aus deinem eigenen Code tun `laravel_rust_monitor::activate()`, `deactivate()` und `is_active()` dasselbe, etwa hinter einem Schalter auf einer Administrationsseite. Der aufrufende Prozess folgt sofort, jeder andere Serverprozess und Queue-Worker mit seinem nächsten Schreiben, binnen Sekunden. Aus ist der Monitor weg: Seine Seiten antworten `404`, `menu()` liefert nichts, und seine Werkzeuge fehlen. Was festgehalten wurde, bleibt und ist wieder da, sobald er an ist.
+
+`laravel_rust_monitor::menu::<User>().await?` liefert die Seite des Monitors für dein Menü, mit Textschlüssel, Link und Flag; zeige sie dem, dem `may_monitor` ja sagt.
 
 ## Seiten
 
@@ -210,7 +212,7 @@ Jedes Werkzeug fragt `may_monitor`, bevor es seine Argumente liest, und antworte
 | `monitor:enable`, `monitor:disable` | Schaltet den Monitor für die ganze Installation ein oder aus. |
 | `monitor:issues` | Listet die offenen Fehlergruppen. |
 | `monitor:resolve {id}` | Erledigt eine Fehlergruppe, ohne Person. |
-| `monitor:prune` | Löscht, was über seine Aufbewahrung hinaus ist, in Portionen. Täglich geplant. |
+| `monitor:prune` | Löscht, was über seine Aufbewahrung hinaus ist, in Portionen. Das Paket plant ihn täglich ein. |
 | `monitor:compact` | Macht aus den Zehn-Minuten-Eimern einer Stunde aller Prozesse eine Zeile je Route und Job. Stündlich geplant. |
 | `monitor:ui` | Schreibt die Seiten nach `resources/js` (mit `ui`). |
 
