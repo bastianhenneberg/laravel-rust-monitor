@@ -64,20 +64,15 @@ fn pruning_at_dawn() -> Application {
 
 #[laravel::test(app = pruning_at_dawn)]
 async fn the_pruning_runs_at_the_time_the_application_set(app: Application) -> laravel::Result<()> {
-    let listed = app.command("schedule:list --json").await;
+    let listed = app.command("schedule:list").await;
     listed.assert_successful();
-    let tasks: Vec<serde_json::Value> = serde_json::from_str(listed.output().trim())?;
 
-    let times: Vec<&str> = tasks
-        .iter()
-        .filter(|task| {
-            task["command"]
-                .as_str()
-                .is_some_and(|command| command.ends_with(" monitor:prune"))
-        })
-        .filter_map(|task| task["expression"].as_str())
+    let pruning: Vec<&str> = listed
+        .output()
+        .lines()
+        .filter(|line| line.contains("monitor:prune"))
         .collect();
-    assert!(times.contains(&"35 5 * * *"), "{times:?}");
+    assert!(pruning.iter().any(|line| line.contains("35 5 * * *")), "{pruning:?}");
 
     Ok(())
 }
