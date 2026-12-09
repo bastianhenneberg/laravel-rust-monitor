@@ -3,6 +3,19 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## [0.3.1] - 2026-12-09
+
+### Fixed
+
+- The mail after the hour waits for someone to send it to. When `monitor_recipients` returned nobody at the
+  hour's look, the count of the groups held back was used up and the mail was lost for good. The count now stays, and
+  a later look sends it while it is kept, three hours.
+
+### Documentation
+
+- The README says under Limitations that the switch holds `true` or `false`: the framework counts any other
+  value stored for `monitor` in the `features` table as on. Change it only through the package or `laravel::feature`.
+
 ## [0.3.0] - 2026-12-08
 
 Switched off, the monitor is gone, not only silent: its pages answer `404` and its tools are missing.
