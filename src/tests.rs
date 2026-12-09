@@ -1033,6 +1033,32 @@ async fn a_group_written_while_nobody_is_there_to_mail_is_announced_once_someone
 }
 
 #[laravel::test(app = create)]
+async fn held_back_groups_wait_for_someone_to_mail_after_the_hour(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    for page in BROKEN_PAGES {
+        app.get(page).await.assert_server_error();
+    }
+    app.tick("monitor").await.unwrap();
+    let monitor = app.resolve::<Monitor>().await;
+
+    app.travel(1.hour());
+    crate::alert::announce::<Unattended>(&monitor, &HashMap::new())
+        .await
+        .unwrap();
+    mails.assert_queued_times::<IssueMail>(5 * 2);
+
+    app.travel(1.hour());
+    crate::alert::announce::<Admin>(&monitor, &HashMap::new())
+        .await
+        .unwrap();
+    mails.assert_queued_times::<IssueMail>(5 * 2 + 2);
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        mail.has_to("ben@example.com") && mail.subject() == "2 more new errors"
+    });
+}
+
+#[laravel::test(app = create)]
 async fn held_back_groups_of_every_hour_reach_the_mail_after_it(app: Application) {
     let mails = mail::fake();
     crate::activate().await.unwrap();

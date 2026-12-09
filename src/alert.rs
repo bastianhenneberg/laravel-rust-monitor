@@ -167,17 +167,22 @@ async fn send_digest<U: MonitorViewer>(monitor: &Monitor) -> laravel::Result<()>
         let Some(count) = cache::get::<i64>(&format!("monitor:held:{hour}")).await? else {
             continue;
         };
+        // Without anyone to mail, the count stays, for the next hour's look.
+        let recipients = U::monitor_recipients().await?;
+        if recipients.is_empty() {
+            return Ok(());
+        }
         if !cache::add(&format!("monitor:digest:{hour}"), true, HELD_FOR.hours()).await? {
             continue;
         }
         cache::forget(&format!("monitor:held:{hour}")).await?;
-        mail_digest::<U>(u64::try_from(count).unwrap_or_default()).await?;
+        mail_digest(&recipients, u64::try_from(count).unwrap_or_default()).await?;
     }
     Ok(())
 }
 
-async fn mail_digest<U: MonitorViewer>(count: u64) -> laravel::Result<()> {
-    for recipient in &U::monitor_recipients().await? {
+async fn mail_digest<U: MonitorViewer>(recipients: &[U], count: u64) -> laravel::Result<()> {
+    for recipient in recipients {
         let mail = recipient
             .with_locale(async {
                 let mut body = format!("{}\n", recipient.translate(MonitorText::Explained));
