@@ -35,6 +35,7 @@
 mod alert;
 mod commands;
 mod compaction;
+pub mod events;
 mod health;
 mod histogram;
 mod hooks;

@@ -1,6 +1,9 @@
 use laravel::db;
+use laravel::event;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+
+use laravel_rust_monitor::events::IssueResolved;
 
 use crate::common::{self, issue};
 
@@ -33,6 +36,7 @@ async fn the_monitor_is_switched_off_on_the_console(app: Application) -> laravel
 #[laravel::test(app = common::create)]
 async fn open_groups_are_listed_and_resolved_on_the_console(app: Application) -> laravel::Result<()> {
     let id = issue("/orders/{order}", 1).await?;
+    let events = event::fake();
 
     app.command("monitor:issues")
         .await
@@ -47,6 +51,8 @@ async fn open_groups_are_listed_and_resolved_on_the_console(app: Application) ->
         .unwrap();
     assert!(resolved_at.is_some());
     assert_eq!(resolved_by, None);
+    let resolved = events.dispatched::<IssueResolved>();
+    assert_eq!((resolved.len(), resolved[0].issue_id, resolved[0].by), (1, id, None));
     app.command("monitor:issues")
         .await
         .assert_successful()

@@ -1,6 +1,9 @@
 use laravel::db;
+use laravel::event;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
+
+use laravel_rust_monitor::events::{IssueReopened, IssueResolved};
 
 use crate::common::{self, User, issue};
 
@@ -175,6 +178,7 @@ async fn a_group_is_resolved_by_who_asked_and_opened_again(app: Application) -> 
     let ada = User::admin().await?;
     let id = issue("/orders/{order}", 1).await?;
     let resolution = format!("/admin/monitor/issues/{id}/resolution");
+    let events = event::fake();
 
     app.post(&resolution)
         .header("accept", "application/json")
@@ -188,6 +192,9 @@ async fn a_group_is_resolved_by_who_asked_and_opened_again(app: Application) -> 
         .unwrap();
     assert!(resolved_at.is_some());
     assert_eq!(resolved_by, Some(ada.id));
+    let resolved = events.dispatched::<IssueResolved>();
+    assert_eq!(resolved.len(), 1);
+    assert_eq!((resolved[0].issue_id, resolved[0].by), (id, Some(ada.id)));
 
     let response = app
         .delete(&resolution)
@@ -201,11 +208,15 @@ async fn a_group_is_resolved_by_who_asked_and_opened_again(app: Application) -> 
         .await?
         .unwrap();
     assert_eq!((resolved_at, resolved_by), (None, None));
+    let reopened = events.dispatched::<IssueReopened>();
+    assert_eq!(reopened.len(), 1);
+    assert_eq!((reopened[0].issue_id, reopened[0].by), (id, ada.id));
     app.post("/admin/monitor/issues/999/resolution")
         .header("accept", "application/json")
         .acting_as(&ada)
         .await
         .assert_not_found();
+    assert_eq!(events.dispatched::<IssueResolved>().len(), 1);
 
     Ok(())
 }

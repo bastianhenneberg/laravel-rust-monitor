@@ -174,6 +174,8 @@ import { MonitorUi } from '@/vendor/monitor/ui';
 
 Nach dem Erledigen oder Wiederöffnen einer Gruppe zeigt das Paket einen Toast, `flash.toast`, dessen `message` ein Schlüssel wie `monitor.issue.resolved` ist. Allein der Wortlaut der Toasts liegt in `@/vendor/monitor/toasts`, klein genug, um ihn mit jeder Seite zu laden; der Rest kommt mit den Seiten, auf Deutsch und Englisch (`vendor/monitor/i18n`). Jeden Text kannst du unter demselben Schlüssel in den Übersetzungen überschreiben, die deine Seiten teilen.
 
+Wer welche Gruppe erledigt oder wieder geöffnet hat, ist etwas für dein Audit-Log: Das Paket schickt `events::IssueResolved` (mit `by`, `None` auf der Konsole) und `events::IssueReopened` in der Transaktion, die die Änderung macht, von der Seite, dem MCP-Werkzeug und der Konsole gleichermaßen. Hör mit `#[listener(at_dispatch)]` darauf, um den Eintrag in dieser Transaktion zu schreiben. Eine Gruppe, die der Tick wieder öffnet, weil sie erneut fehlschlug, schickt nichts.
+
 ## Mail
 
 Taucht eine Fehlergruppe zum ersten Mal auf oder kommt sie zurück, nachdem sie erledigt war, bekommt jeder, den `monitor_recipients` nennt, eine Mail in seiner Sprache. Sie geht vom Tick aus, nie aus einer Anfrage, einmal je Gruppe, wie viele Prozesse sie auch sahen, höchstens fünf in der Stunde; was darüber geht, kommt als eine Mail nach der Stunde. Die Mail ist reiner Text mit `Auto-Submitted: auto-generated` (RFC 3834) und nennt Typ des Fehlers, wo er geschah und die Stelle im Code, nie seine Meldung, in der Daten eines Nutzers stehen könnten.

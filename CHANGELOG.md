@@ -19,6 +19,8 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 - The health snapshot says how much space the disk under `storage` has left: `HealthSnapshot::disk`, a `DiskSpace`
   with `free_bytes` and `total_bytes`, on Unix; none elsewhere. It reads it with rustix, which comes with the framework
   on Unix.
+- `events::IssueResolved` and `events::IssueReopened`, dispatched in the transaction that resolves or reopens an error
+  group, on its page, with the MCP tool or on the console, so an application's audit log can say who did it.
 
 ### Changed
 

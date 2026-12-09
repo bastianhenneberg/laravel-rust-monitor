@@ -10,6 +10,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::events::{IssueReopened, IssueResolved};
 use crate::viewer::{MonitorViewer, allowed};
 
 const PER_PAGE: u64 = 25;
@@ -270,20 +271,29 @@ pub async fn resolve<U: MonitorViewer>(viewer: &U, id: i64) -> laravel::Result<I
 /// `404` when `viewer` may not look at the monitor or there is no such group; when the database fails.
 pub async fn reopen<U: MonitorViewer>(viewer: &U, id: i64) -> laravel::Result<Issue> {
     let mut issue = find(viewer, id).await?;
-    update!(issue {
-        resolved_at: None,
-        resolved_by: None
+    let by = viewer.auth_id();
+    db::transaction(async |_| {
+        update!(issue {
+            resolved_at: None,
+            resolved_by: None
+        })
+        .await?;
+        IssueReopened { issue_id: issue.id, by }.dispatch().await
     })
     .await?;
     Ok(issue.into())
 }
 
-/// Marks `issue` resolved by `by`, nobody for the console.
+/// Marks `issue` resolved by `by`, nobody for the console, and dispatches [`IssueResolved`].
 /// Writes only the two columns, so that failures the tick counts meanwhile aren't overwritten.
 pub(crate) async fn resolved(mut issue: IssueRecord, by: Option<i64>) -> laravel::Result<Issue> {
-    update!(issue {
-        resolved_at: laravel::now().timestamp(),
-        resolved_by: by
+    db::transaction(async |_| {
+        update!(issue {
+            resolved_at: laravel::now().timestamp(),
+            resolved_by: by
+        })
+        .await?;
+        IssueResolved { issue_id: issue.id, by }.dispatch().await
     })
     .await?;
     Ok(issue.into())

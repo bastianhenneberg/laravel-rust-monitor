@@ -174,6 +174,8 @@ import { MonitorUi } from '@/vendor/monitor/ui';
 
 After resolving or reopening a group the package flashes a toast, `flash.toast`, whose `message` is a key such as `monitor.issue.resolved`. The wording of the toasts alone is in `@/vendor/monitor/toasts`, small enough to load with every page; the rest comes with the pages, in German and English (`vendor/monitor/i18n`). Any text can be overridden under the same key in the translations your pages share.
 
+Who resolved or reopened which group is for your audit log: the package dispatches `events::IssueResolved` (with `by`, `None` on the console) and `events::IssueReopened` in the transaction that makes the change, from the page, the MCP tool and the console alike. Listen with `#[listener(at_dispatch)]` to write the entry in that transaction. A group the tick opens again because it failed again dispatches nothing.
+
 ## Mail
 
 When an error group comes up for the first time, or comes back after it was resolved, everyone `monitor_recipients` names gets a mail in their language. It is sent from the tick, never from a request, once per group however many processes saw it, at most five an hour; what goes over that comes as one mail after the hour. The mail is plain text with `Auto-Submitted: auto-generated` (RFC 3834) and names the error's type, where it happened and the place in the code, never its message, which could hold a user's data.
