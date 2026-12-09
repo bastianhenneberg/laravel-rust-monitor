@@ -227,6 +227,7 @@ After `cargo update`, run `laravel monitor:ui` with `ui`, so the pages in `resou
 - **One mail per group, at most.** When queueing a group's mail fails, the group stays without one rather than getting two.
 - **Bounded memory.** Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or 200 new error groups in one write, the rest are logged as a warning.
 - **Whole hours further back.** Beyond the last two hours, a report's period starts at a whole hour, as the hours are compacted.
+- **The switch holds `true` or `false`.** The framework counts any other value stored for `monitor` in the `features` table as on, and replaces one that isn't JSON with the default, off. Change the switch only through the package or `laravel::feature`, never by hand in the table.
 
 ## Developing
 
