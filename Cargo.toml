@@ -35,6 +35,10 @@ serde = { version = "1", features = ["derive"] }
 # SHA-256 (RustCrypto, MIT/Apache-2.0), already in every application through the framework: an error group's
 # fingerprint must stay the same across processes, restarts and Rust versions, which std's hashers don't promise.
 sha2 = "0.11"
+# What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
+# which names hold a secret, the same list as the audit log, the MCP log and the developer tools, and
+# `laravel monitor:ui` with `assert_ui_current`.
+laravel-rust-support = "0.1"
 # The framework runs on tokio (MIT) and brings it: a task-local value tells the error reporter which request it is
 # in. The framework's context can't, as it travels on into the jobs a request dispatches. Its mutex keeps one write at
 # a time across an await.

@@ -8,27 +8,12 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::panic::Location;
 
+use laravel_rust_support::is_secret_name;
+
 /// How many characters of a message are kept.
 pub(crate) const MESSAGE_LENGTH: usize = 200;
 /// How many characters of a query are kept.
 pub(crate) const SQL_LENGTH: usize = 1000;
-
-/// Field names whose value is a secret, as browser developer tools mask them: matched anywhere in a name, ignoring case, with `-`
-/// and `.` read as `_`.
-const SECRETS: &[&str] = &[
-    "password",
-    "passwd",
-    "secret",
-    "token",
-    "authorization",
-    "cookie",
-    "session",
-    "signature",
-    "api_key",
-    "apikey",
-    "private_key",
-    "credential",
-];
 
 /// A message with every value replaced by `?`, whitespace collapsed, at most [`MESSAGE_LENGTH`] characters.
 pub(crate) fn message(text: &str) -> String {
@@ -151,20 +136,21 @@ fn masked_word(word: &str) -> (String, Next) {
     if let Some(path) = masked_path(word) {
         return (path, Next::Word);
     }
-    if is_secret(word) && !word.contains(['=', ':']) {
+    // Before the names: `Bearer` names a secret too, but its credentials follow without a separator...
+    if is_scheme(word) {
+        return (word.to_owned(), Next::Secret);
+    }
+    if is_secret_name(word) && !word.contains(['=', ':']) {
         return (word.to_owned(), Next::Separator);
     }
     if let Some((name, value)) = word.split_once(['=', ':'])
-        && is_secret(name)
+        && is_secret_name(name)
     {
         if value.is_empty() {
             return (word.to_owned(), Next::Secret);
         }
         let separator = &word[name.len()..=name.len()];
         return (format!("{name}{separator}?"), Next::Word);
-    }
-    if is_scheme(word) {
-        return (word.to_owned(), Next::Secret);
     }
     let core = word.trim_matches(|char: char| matches!(char, ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '.'));
     if !core.is_empty() && is_value(core) {
@@ -286,11 +272,6 @@ fn is_scheme(word: &str) -> bool {
     word.eq_ignore_ascii_case("bearer") || word.eq_ignore_ascii_case("basic")
 }
 
-fn is_secret(name: &str) -> bool {
-    let name = name.to_ascii_lowercase().replace(['-', '.'], "_");
-    SECRETS.iter().any(|secret| name.contains(secret))
-}
-
 fn without_quoted(text: &str, quotes: &[char]) -> String {
     let mut result = String::with_capacity(text.len());
     let mut open: Option<char> = None;
@@ -409,6 +390,12 @@ mod tests {
         assert_eq!(message("api-key: abc rejected"), "api-key: ? rejected");
         assert_eq!(message("Authorization: Bearer abc.def"), "Authorization: ? ?");
         assert_eq!(message("sent Bearer abc.def"), "sent Bearer ?");
+        assert_eq!(message("wrong otp=abcdef"), "wrong otp=?");
+        assert_eq!(message("bad privateKey: abc"), "bad privateKey: ?");
+        assert_eq!(
+            message("duplicate key value violates unique constraint"),
+            "duplicate key value violates unique constraint"
+        );
     }
 
     #[test]
