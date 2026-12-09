@@ -13,6 +13,9 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
    to `0.4` in the same step: the earlier releases of this package need laravel-rust 0.2.
 2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
    and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
+3. An error group whose message holds a name the shared list masks and the own list didn't, such as `privateKey=` or
+   `recovery_codes=`, starts once as a new group: its message is masked differently, which gives it a new fingerprint.
+   Resolve the old group once the new one shows.
 
 ### Added
 
