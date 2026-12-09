@@ -14,6 +14,12 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
    and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
 
+### Added
+
+- The health snapshot says how much space the disk under `storage` has left: `HealthSnapshot::disk`, a `DiskSpace`
+  with `free_bytes` and `total_bytes`, on Unix; none elsewhere. It reads it with rustix, which comes with the framework
+  on Unix.
+
 ### Changed
 
 - Requires laravel-rust 0.3; with the `mcp` feature, laravel-rust-mcp-access 0.5.

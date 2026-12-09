@@ -71,7 +71,7 @@ use laravel::schedule::events::{ScheduledTaskFailed, ScheduledTaskFinished, Sche
 use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
-pub use health::{HealthSnapshot, snapshot};
+pub use health::{DiskSpace, HealthSnapshot, snapshot};
 pub use menu::{MenuItem, menu};
 pub use switch::{activate, deactivate, is_active};
 pub use text::MonitorText;

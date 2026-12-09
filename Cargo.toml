@@ -51,6 +51,11 @@ laravel-rust-mcp-access = { version = "0.5.0", optional = true }
 # values. Only with the `mcp` feature.
 serde_json = { version = "1", optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# rustix (Apache-2.0 WITH LLVM-exception/Apache-2.0/MIT) comes with the framework on Unix, through cap-std: `statvfs`
+# tells the snapshot how much space the disk under `storage` has left, without unsafe code of our own.
+rustix = { version = "1", default-features = false, features = ["fs"] }
+
 [features]
 # The monitor's pages, rendered with Inertia, and `laravel monitor:ui`. Without it the same routes answer JSON.
 ui = ["laravel-rust/inertia"]

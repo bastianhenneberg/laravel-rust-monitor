@@ -203,7 +203,7 @@ Jedes Werkzeug fragt `may_monitor`, bevor es seine Argumente liest, und antworte
 
 ## Momentaufnahme
 
-`laravel_rust_monitor::snapshot(since)` gibt eine typisierte `HealthSnapshot` zurück: ob die Datenbank antwortet und wie schnell, die wartenden Jobs und wie lange der älteste wartet, die gespeicherten fehlgeschlagenen Jobs, die Laufzeit des Prozesses sowie die Fehlergruppen und langsamen Abfragen seit `since`. Sie fragt niemanden um Erlaubnis und ist darum für deinen eigenen Code gedacht, etwa einen Job, der den Zustand der Anwendung alle paar Minuten an einen Überwachungsdienst meldet. Schieb `since` erst weiter, wenn die Meldung angekommen ist, dann geht nichts verloren, wenn eine scheitert.
+`laravel_rust_monitor::snapshot(since)` gibt eine typisierte `HealthSnapshot` zurück: ob die Datenbank antwortet und wie schnell, die wartenden Jobs und wie lange der älteste wartet, die gespeicherten fehlgeschlagenen Jobs, die Laufzeit des Prozesses, den freien und gesamten Platz der Platte unter `storage` (unter Unix; anderswo keinen) sowie die Fehlergruppen und langsamen Abfragen seit `since`. Sie fragt niemanden um Erlaubnis und ist darum für deinen eigenen Code gedacht, etwa einen Job, der den Zustand der Anwendung alle paar Minuten an einen Überwachungsdienst meldet. Schieb `since` erst weiter, wenn die Meldung angekommen ist, dann geht nichts verloren, wenn eine scheitert.
 
 ## Konsole
 

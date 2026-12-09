@@ -25,6 +25,8 @@ async fn the_snapshot_says_what_failed_since(app: Application) -> laravel::Resul
         ["/orders/{order}"]
     );
     assert_eq!(snapshot.slow_queries_since, []);
+    let disk = snapshot.disk.expect("the disk under storage");
+    assert!(disk.total_bytes > 0 && disk.free_bytes <= disk.total_bytes, "{disk:?}");
 
     Ok(())
 }

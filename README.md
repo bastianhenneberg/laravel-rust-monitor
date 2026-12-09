@@ -203,7 +203,7 @@ Each tool asks `may_monitor` before it reads its arguments and answers "not foun
 
 ## Health snapshot
 
-`laravel_rust_monitor::snapshot(since)` returns a typed `HealthSnapshot`: whether the database answers and how fast, the jobs waiting and how long the oldest has waited, the failed jobs kept, the process's uptime, and the error groups and slow queries since `since`. It asks nobody's permission, so it is for your own code, such as a job that reports the application's health to a monitoring service every few minutes. Move `since` on only after the report went through, and nothing is lost when one fails.
+`laravel_rust_monitor::snapshot(since)` returns a typed `HealthSnapshot`: whether the database answers and how fast, the jobs waiting and how long the oldest has waited, the failed jobs kept, the process's uptime, the free and total space of the disk under `storage` (on Unix; none elsewhere), and the error groups and slow queries since `since`. It asks nobody's permission, so it is for your own code, such as a job that reports the application's health to a monitoring service every few minutes. Move `since` on only after the report went through, and nothing is lost when one fails.
 
 ## Console
 
