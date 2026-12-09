@@ -23,7 +23,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.2 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter liegt
+- `laravel-rust` 0.3 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter liegt
 - PostgreSQL, MySQL 8 oder SQLite; die Tests laufen auf allen dreien
 - Für die Queue-Zahlen der [Momentaufnahme](#momentaufnahme) die Tabellen `jobs` und `failed_jobs` des Frameworks; ohne sie fehlen diese Zahlen
 

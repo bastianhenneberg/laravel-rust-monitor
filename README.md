@@ -23,7 +23,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.2 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch is kept
+- `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch is kept
 - PostgreSQL, MySQL 8 or SQLite; the tests run on all three
 - For the queue figures of the [health snapshot](#health-snapshot), the framework's `jobs` and `failed_jobs` tables; without them those figures are left out
 

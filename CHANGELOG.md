@@ -3,6 +3,26 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.4.0 – Unreleased
+
+The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
+
+### Upgrading
+
+1. Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this dependency
+   to `0.4` in the same step: the earlier releases of this package need laravel-rust 0.2.
+2. Nothing changes in how you use the package. Its migrations take the framework's renamed `Transaction`
+   and run unchanged, under the names they had, so `laravel migrate` runs none of them again.
+
+### Changed
+
+- Requires laravel-rust 0.3; with the `mcp` feature, laravel-rust-mcp-access 0.5.
+
+### Semver
+
+A minor release: the framework's types are part of the public API, and they are those of laravel-rust 0.3. Every
+function of the package and its signature stay.
+
 ## [0.3.1] - 2026-12-09
 
 ### Fixed
