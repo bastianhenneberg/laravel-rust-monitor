@@ -14,6 +14,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ```
 
 - **Errors grouped by place.** A server error of a request, a failed job and a failed scheduled task each count under the place in the code they come from, with how often and since when; resolved, a group that fails again is open again.
+- **Signs of life.** The scheduler, a worker for each watched queue and each scheduled task by its time: what is late is reported as an error group and mailed, without a line of configuration, as the schedule itself says when each task is due.
 - **Slow pages, queries and jobs.** Pages by method and route pattern with p50, p95 and p99, jobs by name, queries by their shape and where the application built them.
 - **No values, only shapes.** Route patterns instead of paths, queries with placeholders, messages with every value masked. The mail names the error's type and place, never its message.
 - **Cheap in the request.** Counting happens in the process's memory; a tick writes it every ten seconds, outside any request. Switched off, every hook returns after reading one atomic value.
@@ -76,8 +77,10 @@ Without settings, a page is slow from 1 s, a query from 100 ms and a job from 5 
 | `keep_measurements_for(duration)` | How long the timings and slow queries are kept. |
 | `keep_issue_history_for(duration)` | How long the hourly error counts, and resolved groups that didn't come back, are kept. Open groups stay until someone resolves them. |
 | `without_mail()` | Sends no mail; errors are still recorded and shown. |
+| `late_after(duration)` | The grace period of the [signs of life](#signs-of-life): the scheduler, a queue or a task counts as not running once it is this late; 5 minutes unless set. |
+| `watch_queue(queue)` | Also watches that a worker takes the jobs of `queue`; the default queue is always watched. |
 
-The provider schedules `monitor:prune` daily at 03:17 UTC, or at the time `prune_daily_at("HH:MM")` sets, and `monitor:compact` hourly, each on one runner, so run your scheduler as usual.
+The provider schedules `monitor:prune` daily at 03:17 UTC, or at the time `prune_daily_at("HH:MM")` sets, and `monitor:compact` hourly, each on one runner, and `monitor:heartbeat` every minute on every runner, so run your scheduler as usual.
 
 ## 3. Migrate
 
@@ -85,7 +88,7 @@ The provider schedules `monitor:prune` daily at 03:17 UTC, or at the time `prune
 laravel migrate
 ```
 
-This creates `monitor_issues`, `monitor_issue_counts`, `monitor_timings` and `monitor_queries`.
+This creates `monitor_issues`, `monitor_issue_counts`, `monitor_timings`, `monitor_queries` and `monitor_heartbeats`.
 
 ## 4. Say who may look
 
@@ -180,9 +183,21 @@ Who resolved or reopened which group is for your audit log: the package dispatch
 
 When an error group comes up for the first time, or comes back after it was resolved, everyone `monitor_recipients` names gets a mail in their language. It is sent from the tick, never from a request, once per group however many processes saw it, at most five an hour; what goes over that comes as one mail after the hour. The mail is plain text with `Auto-Submitted: auto-generated` (RFC 3834) and names the error's type, where it happened and the place in the code, never its message, which could hold a user's data.
 
+## Signs of life
+
+A monitor inside the application sees errors only of work that runs. Whether the work runs at all, it watches through signs of life, as Healthchecks.io, Cronitor or Oh Dear do from outside, with an expected time and a grace period:
+
+- **The scheduler.** The package schedules `monitor:heartbeat` every minute; each run is the scheduler's sign of life. A scheduler that never ran is expected from the first check on.
+- **Each watched queue.** Every minute `monitor:heartbeat` sends the default queue, and each `watch_queue`, a small job; the worker that takes it answers. A job still waiting gets no second one until the grace period is over, so a stopped worker finds one job, not one for each minute.
+- **Each scheduled task.** Nobody tells the monitor what to expect: each time the scheduler starts or skips a task, the task's cron expression comes with the event, as the scheduler built it from `daily_at`, `hourly` and the rest, and the monitor works out when the task is due next. A task is learned at its first run. A skipped task, by its `when`, by another runner or by its overlap lock, counts as seen: the scheduler had it in hand.
+
+Every minute each server process and queue worker, and `monitor:heartbeat` itself, looks for what is later than its time plus the grace period, with one indexed query. What is late is reported once, as an error group of its kind (`monitor::SchedulerStopped`, `monitor::QueueStalled`, `monitor::TaskMissed`), and so reaches the [mail](#mail) and its limits like any error; it is reported again once it came back and is late again. While the scheduler is late, the tasks it didn't start are not reported on their own. A scheduler that comes back after no one checked, such as where it is the only process, reports that it stopped when it comes back.
+
+The page `/monitor/heartbeats` lists them, with each one's schedule, last sign of life, last run and the time it is due by; the front page counts what is late, and so does `HealthSnapshot::heartbeats`. A task the schedule no longer has stays late until someone stops watching it there, with the MCP tool, or until `monitor:prune` forgets it after the error history's time; it is watched again from its next run. Stopping to watch one dispatches `events::HeartbeatForgotten`, for your audit log. Switched on after a pause, the monitor expects everything afresh: the scheduler within the grace period, each task from its next run.
+
 ## MCP
 
-With `mcp`, `laravel_rust_monitor::mcp::tools(area)` gives the monitor's tools for one area of your [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) setup: `monitor_overview`, `monitor_issues_list`, `monitor_issue_show`, `monitor_issue_resolve`, `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries` and `monitor_jobs`. Put them in an area only the people who may look at the monitor reach, so that nobody else sees them listed.
+With `mcp`, `laravel_rust_monitor::mcp::tools(area)` gives the monitor's tools for one area of your [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) setup: `monitor_overview`, `monitor_issues_list`, `monitor_issue_show`, `monitor_issue_resolve`, `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries`, `monitor_jobs`, `monitor_heartbeats` and `monitor_heartbeat_forget`. Put them in an area only the people who may look at the monitor reach, so that nobody else sees them listed.
 
 Your token holder names the person behind a token through `MonitorHolder`. A holder who is no person, such as a service account, finds nothing, because resolving a group records who did it:
 
@@ -201,11 +216,11 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_monitor::mcp::tools::<User>(Area::Admin));
 ```
 
-Each tool asks `may_monitor` before it reads its arguments and answers "not found" to anyone who may not look. The tools answer what the pages' JSON does; lists come under a name, such as `{ "routes": [...] }`, and the error groups a page at a time with `current_page`, `last_page`, `per_page` and `total`, the next page through the argument `page`. Resolving and reopening are logged by `laravel-rust-mcp-access`, reading is not. The tools' descriptions are `MonitorText`s, translated as the mails are.
+Each tool asks `may_monitor` before it reads its arguments and answers "not found" to anyone who may not look. The tools answer what the pages' JSON does; lists come under a name, such as `{ "routes": [...] }`, and the error groups a page at a time with `current_page`, `last_page`, `per_page` and `total`, the next page through the argument `page`. Resolving, reopening and forgetting a sign of life are logged by `laravel-rust-mcp-access`, reading is not. The tools' descriptions are `MonitorText`s, translated as the mails are.
 
 ## Health snapshot
 
-`laravel_rust_monitor::snapshot(since)` returns a typed `HealthSnapshot`: whether the database answers and how fast, the jobs waiting and how long the oldest has waited, the failed jobs kept, the process's uptime, the free and total space of the disk under `storage` (on Unix; none elsewhere), and the error groups and slow queries since `since`. It asks nobody's permission, so it is for your own code, such as a job that reports the application's health to a monitoring service every few minutes. Move `since` on only after the report went through, and nothing is lost when one fails.
+`laravel_rust_monitor::snapshot(since)` returns a typed `HealthSnapshot`: whether the database answers and how fast, the jobs waiting and how long the oldest has waited, the failed jobs kept, the process's uptime, the free and total space of the disk under `storage` (on Unix; none elsewhere), the [signs of life](#signs-of-life), and the error groups and slow queries since `since`. It asks nobody's permission, so it is for your own code, such as a job that reports the application's health to a monitoring service every few minutes. Move `since` on only after the report went through, and nothing is lost when one fails.
 
 ## Console
 
@@ -226,6 +241,7 @@ After `cargo update`, run `laravel monitor:ui` with `ui`, so the pages in `resou
 
 - **Only errors with a place to count them.** Errors in a request, a job or a scheduled task are counted. Errors in a console command or a tick are not; neither are those of requests outside the `web` and `api` middleware groups or in global middleware, which have no route yet.
 - **Scheduled tasks are written after they run.** The scheduler runs no ticks: the monitor reads the switch before each task and writes after it, so a task's failure and its slow queries arrive right after the task.
+- **Signs of life need one process that checks.** When the whole application stops, server, workers and scheduler, nobody is left to report it: an outside check of the health snapshot covers that. A task is watched only from its first run on, and a task whose overlap lock is stuck counts as skipped, not as missed; the page shows its last run apart from its last sign of life.
 - **One mail per group, at most.** When queueing a group's mail fails, the group stays without one rather than getting two.
 - **Bounded memory.** Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or 200 new error groups in one write, the rest are logged as a warning.
 - **Whole hours further back.** Beyond the last two hours, a report's period starts at a whole hour, as the hours are compacted.

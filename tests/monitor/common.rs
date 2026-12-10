@@ -159,6 +159,24 @@ pub async fn issue(origin: &str, hours_ago: i64) -> laravel::Result<i64> {
         .await
 }
 
+/// A sign of life as the monitor writes it, due `due_in_minutes` from now: late when negative.
+pub async fn heartbeat(kind: &str, name: &str, due_in_minutes: i64) -> laravel::Result<i64> {
+    let now = laravel::now();
+    db::table("monitor_heartbeats")
+        .insert_get_id(
+            values! {
+                kind: kind,
+                fingerprint: laravel::str::random(64),
+                name: name,
+                expression: (kind == "task").then_some("0 * * * *"),
+                last_seen_at: now.minus(1.hour()).timestamp(),
+                due_at: now.plus(due_in_minutes.minutes()).timestamp(),
+            },
+            "id",
+        )
+        .await
+}
+
 /// One process's time bucket of `name`, `minutes_ago` ago, whose requests took `millis` each.
 pub async fn timing(kind: &str, name: &str, minutes_ago: i64, millis: &[i64], failures: i64) -> laravel::Result<()> {
     let bucket =

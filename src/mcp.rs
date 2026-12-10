@@ -2,8 +2,8 @@
 //! for the same people.
 //!
 //! Each tool first asks the application whether the token's holder may look at the monitor, and answers "not found"
-//! to anyone who may not, before it reads its arguments. Resolving and reopening a group are logged by
-//! laravel-rust-mcp-access, as every tool that changes something.
+//! to anyone who may not, before it reads its arguments. Resolving and reopening a group and forgetting a sign of life
+//! are logged by laravel-rust-mcp-access, as every tool that changes something.
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn,
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::heartbeat;
 use crate::issue::{self, Issue, IssueFilter, IssueKind, IssueStatus};
 use crate::report::{self, Direction, Period, ReportFilter, TimingSort};
 use crate::text::MonitorText;
@@ -50,7 +51,8 @@ pub trait MonitorHolder: McpHolder {
 /// The monitor's tools, in `area` of the application.
 ///
 /// They are `monitor_overview`, `monitor_issues_list`, `monitor_issue_show`, `monitor_issue_resolve`,
-/// `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries` and `monitor_jobs`. Put them in an area only
+/// `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries`, `monitor_jobs`, `monitor_heartbeats` and
+/// `monitor_heartbeat_forget`. Put them in an area only
 /// the people who may look at the monitor reach, so that nobody else sees them listed.
 #[must_use]
 pub fn tools<H: MonitorHolder>(area: H::Area) -> Vec<Arc<dyn Tool<H>>> {
@@ -76,10 +78,12 @@ enum Action {
     Routes,
     Queries,
     Jobs,
+    Heartbeats,
+    ForgetHeartbeat,
 }
 
 impl Action {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Action::Overview,
         Action::Issues,
         Action::Issue,
@@ -88,6 +92,8 @@ impl Action {
         Action::Routes,
         Action::Queries,
         Action::Jobs,
+        Action::Heartbeats,
+        Action::ForgetHeartbeat,
     ];
 
     fn name(self) -> &'static str {
@@ -100,6 +106,8 @@ impl Action {
             Action::Routes => "monitor_slow_routes",
             Action::Queries => "monitor_slow_queries",
             Action::Jobs => "monitor_jobs",
+            Action::Heartbeats => "monitor_heartbeats",
+            Action::ForgetHeartbeat => "monitor_heartbeat_forget",
         }
     }
 
@@ -113,6 +121,8 @@ impl Action {
             Action::Routes => MonitorText::RoutesTool,
             Action::Queries => MonitorText::QueriesTool,
             Action::Jobs => MonitorText::JobsTool,
+            Action::Heartbeats => MonitorText::HeartbeatsTool,
+            Action::ForgetHeartbeat => MonitorText::ForgetHeartbeatTool,
         }
     }
 
@@ -131,7 +141,7 @@ impl Action {
                 "direction": { "type": "string", "enum": [Direction::Desc, Direction::Asc], "default": Direction::Desc },
             },
         });
-        let group = json!({
+        let one = json!({
             "type": "object",
             "properties": { "id": { "type": "integer", "minimum": 1 } },
             "required": ["id"],
@@ -150,8 +160,9 @@ impl Action {
                     "page": { "type": "integer", "minimum": 1, "default": 1 },
                 },
             }),
-            Action::Issue | Action::Resolve | Action::Reopen => group,
+            Action::Issue | Action::Resolve | Action::Reopen | Action::ForgetHeartbeat => one,
             Action::Routes | Action::Jobs => timings,
+            Action::Heartbeats => json!({ "type": "object", "properties": {} }),
         }
     }
 
@@ -167,9 +178,9 @@ impl Action {
             Action::Issues => answer(IssuesPage::of(
                 issue::list(viewer, &arguments::<IssueFilter>(input).await?).await?,
             )),
-            Action::Issue => answer(issue::show(viewer, group(input).await?).await?),
-            Action::Resolve => answer(issue::resolve(viewer, group(input).await?).await?),
-            Action::Reopen => answer(issue::reopen(viewer, group(input).await?).await?),
+            Action::Issue => answer(issue::show(viewer, id(input).await?).await?),
+            Action::Resolve => answer(issue::resolve(viewer, id(input).await?).await?),
+            Action::Reopen => answer(issue::reopen(viewer, id(input).await?).await?),
             Action::Routes => named("routes", report::routes(viewer, &arguments(input).await?).await?),
             Action::Queries => {
                 let filter: ReportFilter = arguments(input).await?;
@@ -179,6 +190,8 @@ impl Action {
                 )
             }
             Action::Jobs => answer(report::jobs(viewer, &arguments(input).await?).await?),
+            Action::Heartbeats => named("heartbeats", heartbeat::list(viewer).await?),
+            Action::ForgetHeartbeat => answer(heartbeat::forget(viewer, id(input).await?).await?),
         }
     }
 }
@@ -201,6 +214,7 @@ impl<H: MonitorHolder> Tool<H> for MonitorTool<H> {
     fn effect(&self) -> Effect {
         match self.action {
             Action::Resolve | Action::Reopen => Effect::Updates,
+            Action::ForgetHeartbeat => Effect::Deletes,
             _ => Effect::Reads,
         }
     }
@@ -248,15 +262,15 @@ impl IssuesPage {
     }
 }
 
-/// The group a tool works on.
+/// The error group or sign of life a tool works on.
 #[laravel::input]
-struct Group {
+struct One {
     #[validate(required, min_value(1))]
     id: Option<i64>,
 }
 
-async fn group(input: Value) -> laravel::Result<i64> {
-    Ok(arguments::<Group>(input).await?.id.unwrap_or_default())
+async fn id(input: Value) -> laravel::Result<i64> {
+    Ok(arguments::<One>(input).await?.id.unwrap_or_default())
 }
 
 fn answer(value: impl Serialize) -> laravel::Result<Value> {

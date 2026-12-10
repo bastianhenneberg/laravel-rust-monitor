@@ -1,9 +1,9 @@
 [package]
 name = "laravel-rust-monitor"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.99"
-description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, a mail on a new error."
+description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, signs of life of scheduler, queues and tasks, a mail on a new error."
 license = "MIT"
 repository = "https://github.com/bastianhenneberg/laravel-rust-monitor"
 readme = "README.md"
@@ -39,6 +39,10 @@ sha2 = "0.11"
 # which names hold a secret, the same list as the audit log, the MCP log and the developer tools, and
 # `laravel monitor:ui` with `assert_ui_current`.
 laravel-rust-support = "0.1"
+# cronexpr (Apache-2.0), the crate and version the framework's scheduler finds a task's next run with, so it adds no
+# code to an application: the monitor reads when a scheduled task is due next from the cron expression the scheduler
+# reports with each run.
+cronexpr = "1.7"
 # The framework runs on tokio (MIT) and brings it: a task-local value tells the error reporter which request it is
 # in. The framework's context can't, as it travels on into the jobs a request dispatches. Its mutex keeps one write at
 # a time across an await.

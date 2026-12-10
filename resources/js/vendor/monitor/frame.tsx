@@ -30,7 +30,7 @@ export function PageHeader({
     );
 }
 
-const TABS = ['overview', 'issues', 'routes', 'queries', 'jobs'] as const;
+const TABS = ['overview', 'issues', 'routes', 'queries', 'jobs', 'heartbeats'] as const;
 
 export type MonitorTab = (typeof TABS)[number];
 

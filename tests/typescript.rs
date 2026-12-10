@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::Path;
 
+use laravel_rust_monitor::heartbeat::{Heartbeat, HeartbeatKind};
 use laravel_rust_monitor::issue::{Issue, IssueDetail, IssueHour, IssueKind, IssueState, IssueStatus};
 use laravel_rust_monitor::report::{Direction, JobsReport, Overview, Period, QuerySummary, TimingSort, TimingSummary};
 use ts_rs::{Config, TS};
@@ -27,6 +28,8 @@ fn the_types_read_in_typescript_as_the_pages_expect() {
         Issue::decl(&config),
         IssueHour::decl(&config),
         IssueDetail::decl(&config),
+        HeartbeatKind::decl(&config),
+        Heartbeat::decl(&config),
     ];
     let written = declarations.join("\n") + "\n";
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/typescript/monitor.ts");

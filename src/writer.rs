@@ -9,13 +9,18 @@ use laravel::time::Timestamp;
 
 use crate::Monitor;
 use crate::alert;
+use crate::heartbeat;
 use crate::recorder::{Fingerprint, Occurrences, Place, Timing, Window};
 use crate::switch;
 use crate::viewer::MonitorViewer;
 
-/// Follows the stored switch, then writes what was counted.
+/// Follows the stored switch, looks for late signs of life once a minute, then writes what was counted.
 pub(crate) async fn tick<U: MonitorViewer>() -> laravel::Result<()> {
     switch::follow_switch().await?;
+    let monitor = laravel::resolve::<Monitor>().await?;
+    if monitor.recorder.is_on() {
+        heartbeat::check(&monitor).await?;
+    }
     flush::<U>().await
 }
 

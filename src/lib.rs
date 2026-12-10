@@ -7,6 +7,9 @@
 //!
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-monitor/blob/main/SECURITY.md
 //!
+//! It also watches that the application's background work runs at all: the scheduler, a worker for each watched queue,
+//! and each scheduled task by its time, reported as an error group when one of them is late.
+//!
 //! Every request, query and job is counted in the process's memory; a tick writes the counts to the application's
 //! own database every few seconds, outside any request. What is kept is the shape of what happened, never its
 //! values: route patterns instead of paths, queries with placeholders, error messages with every value masked.
@@ -37,6 +40,7 @@ mod commands;
 mod compaction;
 pub mod events;
 mod health;
+pub mod heartbeat;
 mod histogram;
 mod hooks;
 pub mod http;
@@ -68,7 +72,9 @@ use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
 use laravel::prelude::*;
 use laravel::queue::events::{JobFailed, JobProcessed};
-use laravel::schedule::events::{ScheduledTaskFailed, ScheduledTaskFinished, ScheduledTaskStarting};
+use laravel::schedule::events::{
+    ScheduledTaskFailed, ScheduledTaskFinished, ScheduledTaskSkipped, ScheduledTaskStarting,
+};
 use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
@@ -94,7 +100,7 @@ pub struct MonitorServiceProvider<U> {
 }
 
 /// The service the hooks and the tick share: this process's recorder, the id its time buckets are stored under, one
-/// write at a time, and the last hour it looked for a mail after the hour.
+/// write at a time, the last hour it looked for a mail after the hour, and when it last wrote and checked signs of life.
 #[derive(Clone, Debug)]
 pub(crate) struct Monitor {
     pub(crate) recorder: Arc<Recorder>,
@@ -102,6 +108,7 @@ pub(crate) struct Monitor {
     pub(crate) started: Instant,
     pub(crate) writing: Arc<tokio::sync::Mutex<()>>,
     digest_checked: Arc<Mutex<Option<i64>>>,
+    pub(crate) pace: Arc<heartbeat::Pace>,
 }
 
 impl Monitor {
@@ -119,8 +126,8 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// The monitor's pages, answered as JSON.
 ///
 /// `/monitor` (the overview), `/monitor/issues` and `/monitor/issues/{issue}`, `POST` and
-/// `DELETE /monitor/issues/{issue}/resolution` (resolve and open again), `/monitor/routes`, `/monitor/queries` and
-/// `/monitor/jobs`.
+/// `DELETE /monitor/issues/{issue}/resolution` (resolve and open again), `/monitor/routes`, `/monitor/queries`,
+/// `/monitor/jobs`, and `/monitor/heartbeats` with `DELETE /monitor/heartbeats/{heartbeat}` (stop watching one).
 ///
 /// Mount them among the application's web routes under the prefix it chooses. Who may see them, the application
 /// answers through [`MonitorViewer::may_monitor`]; to anyone else, and while the monitor is
@@ -146,6 +153,8 @@ pub fn routes<U: MonitorViewer>(route: &mut Router) {
             route.get("/routes", http::routes::<U>);
             route.get("/queries", http::queries::<U>);
             route.get("/jobs", http::jobs::<U>);
+            route.get("/heartbeats", http::heartbeats::<U>);
+            route.delete("/heartbeats/{heartbeat}", http::forget_heartbeat::<U>);
         });
 }
 
@@ -243,6 +252,25 @@ impl<U> MonitorServiceProvider<U> {
         self
     }
 
+    /// Count the scheduler, a watched queue or a scheduled task as not running once its next sign of life is `grace`
+    /// late; 5 minutes unless set. Only when a task starts counts, not how long it takes.
+    #[must_use]
+    pub fn late_after(mut self, grace: impl Into<ExactDuration>) -> Self {
+        self.settings.late_after = *grace.into();
+        self
+    }
+
+    /// Also watch that a worker takes the jobs of `queue`, on the default connection; the default queue is always
+    /// watched. Every minute the monitor's scheduled task sends the queue a small job, unless the last one still waits.
+    #[must_use]
+    pub fn watch_queue(mut self, queue: impl Into<String>) -> Self {
+        let queue = queue.into();
+        if !self.settings.watched_queues.contains(&queue) {
+            self.settings.watched_queues.push(queue);
+        }
+        self
+    }
+
     /// Leave slow queries on `table` out.
     #[must_use]
     pub fn ignore_table(mut self, table: impl Into<String>) -> Self {
@@ -259,6 +287,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
             started: Instant::now(),
             writing: Arc::default(),
             digest_checked: Arc::default(),
+            pace: Arc::default(),
         };
         app.instance(monitor.clone());
         app.migrations().add(migrations());
@@ -268,6 +297,10 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
             .daily_at(&self.settings.prune_at)
             .on_one_runner();
         app.schedule().command("monitor:compact").hourly_at(7).on_one_runner();
+        app.schedule()
+            .call(heartbeat::beat)
+            .name(heartbeat::HEARTBEAT_TASK)
+            .every_minute();
 
         app.middleware().web(|web| {
             web.prepend(hooks::record_requests);
@@ -290,8 +323,18 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
             async {}
         });
         // Ticks don't run in the scheduler: it reads the switch before each task and writes after it.
-        app.events().listen(|_: Event<ScheduledTaskStarting>| async {
-            writer::logged(switch::follow_switch().await);
+        let starting = monitor.clone();
+        app.events().listen(move |event: Event<ScheduledTaskStarting>| {
+            let monitor = starting.clone();
+            async move {
+                writer::logged(switch::follow_switch().await);
+                writer::logged(heartbeat::seen(&monitor, &event.task, true).await);
+            }
+        });
+        let skipped = monitor.clone();
+        app.events().listen(move |event: Event<ScheduledTaskSkipped>| {
+            let monitor = skipped.clone();
+            async move { writer::logged(heartbeat::seen(&monitor, &event.task, false).await) }
         });
         app.events().listen(|event: Event<ScheduledTaskFinished>| async move {
             if event.result.error.is_none() {
@@ -301,7 +344,11 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         let task_failed = monitor;
         app.events().listen(move |event: Event<ScheduledTaskFailed>| {
             hooks::task_failed(&task_failed, &event);
-            async { writer::logged(writer::flush::<U>().await) }
+            let monitor = task_failed.clone();
+            async move {
+                writer::logged(heartbeat::seen(&monitor, &event.result.task, false).await);
+                writer::logged(writer::flush::<U>().await);
+            }
         });
 
         app.ticks()

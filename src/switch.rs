@@ -17,13 +17,15 @@ pub(crate) fn switched_on() -> bool {
     false
 }
 
-/// Switch the monitor on.
+/// Switch the monitor on. Signs of life are expected afresh: the scheduler within the grace period, each task from its
+/// next run on.
 ///
 /// # Errors
 ///
 /// When the switch can't be stored.
 pub async fn activate() -> laravel::Result<()> {
     feature::activate(switched_on).await?;
+    crate::heartbeat::expect_afresh().await?;
     follow_switch().await
 }
 

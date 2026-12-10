@@ -4,6 +4,7 @@ export type Period = 'hour' | 'day' | 'week';
 export type TimingSort = 'p95' | 'p99' | 'count' | 'failures';
 export type IssueKind = 'request' | 'job' | 'task';
 export type IssueStatus = 'open' | 'resolved' | 'all';
+export type HeartbeatKind = 'scheduler' | 'queue' | 'task';
 
 /** The monitor's pages, for the tabs between them. */
 export interface MonitorLinks {
@@ -12,6 +13,7 @@ export interface MonitorLinks {
     routes: string;
     queries: string;
     jobs: string;
+    heartbeats: string;
 }
 
 /** A route or a job over a period; durations in milliseconds. */
@@ -54,6 +56,20 @@ export interface MonitorIssue {
 export interface MonitorListedIssue extends MonitorIssue {
     place: string;
     href: string;
+}
+
+/** A sign of life of the scheduler, a watched queue or a scheduled task, with where it is no longer watched. */
+export interface MonitorHeartbeat {
+    id: number;
+    kind: HeartbeatKind;
+    name: string;
+    expression: string | null;
+    last_seen_at: string | null;
+    last_ran_at: string | null;
+    due_at: string | null;
+    late_since: string | null;
+    /** Forgotten with `DELETE`. */
+    forget: string;
 }
 
 /** What a report covers unless asked. */

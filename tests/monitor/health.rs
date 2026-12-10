@@ -2,13 +2,14 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 
-use crate::common::{self, issue};
+use crate::common::{self, heartbeat, issue};
 
 #[laravel::test(app = common::create)]
 async fn the_snapshot_says_what_failed_since(app: Application) -> laravel::Result<()> {
     let _ = app;
     issue("/orders/{order}", 1).await?;
     issue("/before", 30).await?;
+    heartbeat("scheduler", "schedule:run", -2).await?;
 
     let snapshot = laravel_rust_monitor::snapshot(laravel::now().minus(2.hours()).timestamp()).await?;
 
@@ -25,6 +26,11 @@ async fn the_snapshot_says_what_failed_since(app: Application) -> laravel::Resul
         ["/orders/{order}"]
     );
     assert_eq!(snapshot.slow_queries_since, []);
+    let [scheduler] = &*snapshot.heartbeats else {
+        panic!("{:?}", snapshot.heartbeats)
+    };
+    assert_eq!(scheduler.name, "schedule:run");
+    assert!(scheduler.late_since.is_some());
     let disk = snapshot.disk.expect("the disk under storage");
     assert!(disk.total_bytes > 0 && disk.free_bytes <= disk.total_bytes, "{disk:?}");
 

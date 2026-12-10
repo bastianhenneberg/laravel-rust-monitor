@@ -9,6 +9,7 @@ use laravel::time::Timestamp;
 
 use crate::Monitor;
 use crate::compaction;
+use crate::heartbeat::HeartbeatKind;
 use crate::issue::{self, Issue, IssueRecord};
 use crate::switch;
 
@@ -89,7 +90,8 @@ pub async fn compact(console: &mut Console) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Delete measurements and error history past the time the monitor keeps them. Scheduled daily by the monitor.
+/// Delete measurements, error history and tasks not seen past the time the monitor keeps them. Scheduled daily by the
+/// monitor.
 #[command("monitor:prune")]
 pub async fn prune(console: &mut Console, monitor: Inject<Monitor>) -> laravel::Result<()> {
     let settings = monitor.recorder.settings();
@@ -98,8 +100,9 @@ pub async fn prune(console: &mut Console, monitor: Inject<Monitor>) -> laravel::
     Ok(())
 }
 
-/// Time buckets and slow queries older than `measurements`, hourly counts older than `history`, and resolved error
-/// groups not seen for `history`; open ones stay until someone resolves them.
+/// Time buckets and slow queries older than `measurements`, hourly counts older than `history`, resolved error
+/// groups not seen for `history`, and scheduled tasks not seen for `history`, as the schedule no longer has them; open
+/// groups stay until someone resolves them.
 pub(crate) async fn prune_old(measurements: Duration, history: Duration) -> laravel::Result<u64> {
     let measured = before(measurements)?;
     let seen = before(history)?;
@@ -112,6 +115,13 @@ pub(crate) async fn prune_old(measurements: Duration, history: Duration) -> lara
         "last_seen_at",
         seen,
         Some(col("resolved_at").is_not_null()),
+    )
+    .await?;
+    deleted += delete_in_batches(
+        "monitor_heartbeats",
+        "last_seen_at",
+        seen,
+        Some(col("kind").eq(HeartbeatKind::Task)),
     )
     .await?;
     Ok(deleted)

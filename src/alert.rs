@@ -1,4 +1,4 @@
-//! The mail on a new error: sent from the tick after writing, never from a request, once per group however many
+//! The mail on a new error, or on a sign of life that didn't come: sent from the tick after writing, never from a request, once per group however many
 //! processes saw it, at most five an hour, and what goes over that as one mail after the hour.
 
 use std::collections::HashMap;
@@ -12,6 +12,7 @@ use laravel::rate_limit::{self, Limit};
 use laravel::time::Timestamp;
 
 use crate::Monitor;
+use crate::heartbeat::Lapse;
 use crate::http;
 use crate::recorder::{Fingerprint, Occurrences};
 use crate::text::MonitorText;
@@ -129,6 +130,9 @@ pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
 
 fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due) -> IssueMail {
     let origin = issue.origin();
+    if let Some(lapse) = Lapse::from_exception_type(&issue.exception_type) {
+        return lapse_mail(recipient, issue, lapse, origin);
+    }
     let subject = recipient.translate(if issue.returned_at.is_some() {
         MonitorText::IssueBack { origin: origin.clone() }
     } else {
@@ -143,6 +147,20 @@ fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due) -> IssueMail {
     if let Some(location) = &issue.code_location {
         let _ = writeln!(body, "{}: {location}", recipient.translate(MonitorText::Code));
     }
+    if let Ok(link) = route!(http::issue::<U>, issue.id) {
+        let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
+    }
+    IssueMail { subject, body }
+}
+
+/// The mail on a sign of life that didn't come: what is late, and where to see the signs of life.
+fn lapse_mail<U: MonitorViewer>(recipient: &U, issue: &Due, lapse: Lapse, origin: String) -> IssueMail {
+    let subject = recipient.translate(match lapse {
+        Lapse::SchedulerStopped => MonitorText::SchedulerStopped,
+        Lapse::QueueStalled => MonitorText::QueueStalled { origin },
+        Lapse::TaskMissed => MonitorText::TaskMissed { origin },
+    });
+    let mut body = format!("{subject}\n");
     if let Ok(link) = route!(http::issue::<U>, issue.id) {
         let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
     }

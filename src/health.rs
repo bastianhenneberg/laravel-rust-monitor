@@ -1,6 +1,6 @@
 //! A snapshot of the application's health for a report somewhere else, such as a monitoring service the application
-//! sends it to on a schedule: whether the database answers, how the queue stands, how much disk space is left, and
-//! what failed or was slow since the last report.
+//! sends it to on a schedule: whether the database answers, how the queue stands, how much disk space is left, whether
+//! the scheduler, the queues and the scheduled tasks are on time, and what failed or was slow since the last report.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -11,6 +11,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::Monitor;
+use crate::heartbeat::{self, Heartbeat};
 use crate::issue::{Issue, IssueRecord};
 use crate::report::{QuerySummary, slow_queries};
 
@@ -40,6 +41,9 @@ pub struct HealthSnapshot {
     pub issues_since: Vec<Issue>,
     /// Slow queries since the moment asked for, the ones that took longest altogether first, at most 50.
     pub slow_queries_since: Vec<QuerySummary>,
+    /// The signs of life of the scheduler, the watched queues and the scheduled tasks; none when the database didn't
+    /// answer.
+    pub heartbeats: Vec<Heartbeat>,
 }
 
 /// The space on a disk.
@@ -78,6 +82,7 @@ pub async fn snapshot(since: Timestamp) -> laravel::Result<HealthSnapshot> {
             disk,
             issues_since: Vec::new(),
             slow_queries_since: Vec::new(),
+            heartbeats: Vec::new(),
         });
     }
 
@@ -105,6 +110,7 @@ pub async fn snapshot(since: Timestamp) -> laravel::Result<HealthSnapshot> {
         disk,
         issues_since,
         slow_queries_since: slow_queries(since).await?,
+        heartbeats: heartbeat::all().await?,
     })
 }
 

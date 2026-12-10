@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vite-plus/test';
 
 import Overview from '../../pages/vendor/monitor/Overview';
@@ -8,7 +8,7 @@ import { inLocale, links, path, timing, Ui } from '../ui';
 describe.each(['de', 'en'])('Overview (%s)', (locale) => {
     const t = (key: MessageKey) => messages[locale][key];
 
-    function show(p95_ms: number | null, requests: number) {
+    function show(p95_ms: number | null, requests: number, late_heartbeats = 0) {
         inLocale(locale);
         render(
             <Ui>
@@ -21,6 +21,7 @@ describe.each(['de', 'en'])('Overview (%s)', (locale) => {
                         failures: 12,
                         p95_ms,
                         slowest: requests ? [timing] : [],
+                        late_heartbeats,
                     }}
                     links={links}
                 />
@@ -28,7 +29,7 @@ describe.each(['de', 'en'])('Overview (%s)', (locale) => {
         );
     }
 
-    it('shows the four figures and the slowest pages', () => {
+    it('shows the figures and the slowest pages', () => {
         show(180, 1200);
 
         const figure = (key: MessageKey) => screen.getByRole('region', { name: t(key) });
@@ -48,6 +49,16 @@ describe.each(['de', 'en'])('Overview (%s)', (locale) => {
         expect(
             within(table).getByText(new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(1.5) + ' s'),
         ).toBeTruthy();
+    });
+
+    it('says whether every sign of life is on time', () => {
+        show(180, 1200);
+        const figure = () => screen.getByRole('region', { name: t('monitor.overview.late_heartbeats') });
+        expect(within(figure()).getByText(t('monitor.overview.all_on_time'))).toBeTruthy();
+        cleanup();
+
+        show(180, 1200, 2);
+        expect(within(figure()).getByText(t('monitor.overview.late').replace(':count', '2'))).toBeTruthy();
     });
 
     it('says so when there were no requests', () => {
@@ -83,5 +94,10 @@ describe.each(['de', 'en'])('Overview (%s)', (locale) => {
                 .getByRole('link', { name: t('monitor.tabs.jobs') })
                 .getAttribute('href'),
         ).toBe('/admin/monitor/jobs');
+        expect(
+            within(tabs)
+                .getByRole('link', { name: t('monitor.tabs.heartbeats') })
+                .getAttribute('href'),
+        ).toBe('/admin/monitor/heartbeats');
     });
 });

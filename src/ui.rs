@@ -23,6 +23,7 @@ pub(crate) struct Toast {
 /// Every file the package writes, by its path under `resources/js`, the same in this repository and in the
 /// application. A test checks the list against the folders.
 const PAGES: Pages = laravel_rust_support::pages![
+    "pages/vendor/monitor/Heartbeats.tsx",
     "pages/vendor/monitor/Issue.tsx",
     "pages/vendor/monitor/Issues.tsx",
     "pages/vendor/monitor/Jobs.tsx",

@@ -103,7 +103,7 @@ pub(crate) struct Occurrences {
 pub(crate) struct Fingerprint([u8; 32]);
 
 impl Fingerprint {
-    fn of(parts: &[&str]) -> Self {
+    pub(crate) fn of(parts: &[&str]) -> Self {
         let mut hasher = Sha256::new();
         for part in parts {
             hasher.update(part.as_bytes());
@@ -245,25 +245,53 @@ impl Recorder {
             Some(location) => Fingerprint::of(&[kind, name, location]),
             None => Fingerprint::of(&[kind, name, &exception_type, &message]),
         };
+        self.count_issue(
+            fingerprint,
+            Occurrences {
+                exception_type,
+                location,
+                message,
+                place,
+                count: 1,
+                first_at: at,
+                last_at: at,
+            },
+        );
+    }
+
+    /// Counts a sign of life that didn't come as an error group of its own, `fingerprint`, with `message` as it is: it
+    /// holds no value of a user.
+    pub(crate) fn record_lapse(
+        &self,
+        fingerprint: Fingerprint,
+        exception_type: &str,
+        message: &str,
+        place: Place,
+        at: Timestamp,
+    ) {
+        self.count_issue(
+            fingerprint,
+            Occurrences {
+                exception_type: exception_type.to_owned(),
+                location: None,
+                message: masking::truncated(message, NAME_LENGTH),
+                place: place.truncated(NAME_LENGTH),
+                count: 1,
+                first_at: at,
+                last_at: at,
+            },
+        );
+    }
+
+    fn count_issue(&self, fingerprint: Fingerprint, new: Occurrences) {
         let mut window = self.window();
         let Window { issues, overflow, .. } = &mut *window;
         if let Some(occurrences) = issues.get_mut(&fingerprint) {
             occurrences.count += 1;
-            occurrences.last_at = at;
-            occurrences.place = place;
+            occurrences.last_at = new.last_at;
+            occurrences.place = new.place;
         } else if issues.len() < MAX_ISSUES {
-            issues.insert(
-                fingerprint,
-                Occurrences {
-                    exception_type,
-                    location,
-                    message,
-                    place,
-                    count: 1,
-                    first_at: at,
-                    last_at: at,
-                },
-            );
+            issues.insert(fingerprint, new);
         } else {
             *overflow += 1;
         }

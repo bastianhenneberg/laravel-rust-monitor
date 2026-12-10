@@ -3,6 +3,7 @@
 const en = {
     'monitor.issue.resolved': 'Error marked as resolved.',
     'monitor.issue.reopened': 'Error opened again.',
+    'monitor.heartbeat.forgotten': 'No longer watched. It is watched again once it gives a sign of life.',
 };
 
 export type ToastKey = keyof typeof en;
@@ -10,6 +11,7 @@ export type ToastKey = keyof typeof en;
 const de: Record<ToastKey, string> = {
     'monitor.issue.resolved': 'Fehler als erledigt markiert.',
     'monitor.issue.reopened': 'Fehler wieder geöffnet.',
+    'monitor.heartbeat.forgotten': 'Wird nicht mehr überwacht. Meldet es sich wieder, wird es wieder überwacht.',
 };
 
 export const toasts: Record<string, Record<ToastKey, string>> = { en, de };

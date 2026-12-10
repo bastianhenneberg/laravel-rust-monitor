@@ -1,8 +1,10 @@
-//! The monitor's routes: the front page, error groups, routes, queries and jobs. Each one asks the application through
-//! [`MonitorViewer::may_monitor`] first and answers `404` to someone who may not look.
+//! The monitor's routes: the front page, error groups, routes, queries, jobs and signs of life.
+//!
+//! Each one asks the application through [`MonitorViewer::may_monitor`] first and answers `404` to someone who may not
+//! look.
 //!
 //! A client that asks for JSON gets JSON. Without the `ui` feature every client gets JSON. With it, a browser gets the
-//! page, and after resolving or reopening a group the page it came from with `flash.toast`, such as
+//! page, and after a change, such as resolving a group, the page it came from with `flash.toast`, such as
 //! `{ "type": "success", "message": "monitor.issue.resolved" }`: a key of the package's own wording.
 
 use std::marker::PhantomData;
@@ -14,6 +16,7 @@ use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use serde::Serialize;
 
+use crate::heartbeat::{self, Heartbeat};
 use crate::issue::{self, Issue, IssueFilter, IssueKind, IssueState, IssueStatus};
 use crate::report::{self, Direction, Period, ReportFilter, TimingSort};
 use crate::viewer::{MonitorViewer, allowed};
@@ -194,6 +197,43 @@ pub async fn jobs<U: MonitorViewer>(
     })
 }
 
+/// `GET /monitor/heartbeats`: the signs of life of the scheduler, the watched queues and the scheduled tasks.
+///
+/// # Errors
+///
+/// `404` to someone who may not look at the monitor.
+pub async fn heartbeats<U: MonitorViewer>(viewer: Authenticated<U>, request: Request) -> laravel::Result<Response> {
+    let heartbeats = heartbeat::list(&*viewer).await?;
+    answer(&request, "vendor/monitor/Heartbeats", heartbeats, |heartbeats| {
+        Ok(HeartbeatsPage {
+            heartbeats: heartbeats
+                .into_iter()
+                .map(|heartbeat| {
+                    Ok(ListedHeartbeat {
+                        forget: route!(forget_heartbeat::<U>, heartbeat.id)?,
+                        heartbeat,
+                    })
+                })
+                .collect::<laravel::Result<_>>()?,
+            links: Links::of::<U>()?,
+        })
+    })
+}
+
+/// `DELETE /monitor/heartbeats/{heartbeat}`: the sign of life is no longer watched, until it comes again.
+///
+/// # Errors
+///
+/// `404` to someone who may not look at the monitor, and for a sign of life that isn't there.
+pub async fn forget_heartbeat<U: MonitorViewer>(
+    viewer: Authenticated<U>,
+    Params(id): Params<i64>,
+    request: Request,
+) -> laravel::Result<Response> {
+    let heartbeat = heartbeat::forget(&*viewer, id).await?;
+    changed(&request, heartbeat, "monitor.heartbeat.forgotten")
+}
+
 /// `data` as JSON to a client that asks for it, otherwise the page `component` with what `page` makes of `data`.
 #[cfg_attr(
     not(feature = "ui"),
@@ -214,12 +254,12 @@ fn answer<T: Serialize, P: Serialize>(
     Ok(Json(data).into_response())
 }
 
-/// The changed group as JSON to a client that asks for it, otherwise back to the page with `toast`.
+/// What changed as JSON to a client that asks for it, otherwise back to the page with `toast`.
 #[cfg_attr(
     not(feature = "ui"),
     expect(clippy::unnecessary_wraps, reason = "only the toast can fail")
 )]
-fn changed(request: &Request, issue: Issue, toast: &'static str) -> laravel::Result<Response> {
+fn changed(request: &Request, changed: impl Serialize, toast: &'static str) -> laravel::Result<Response> {
     #[cfg(feature = "ui")]
     if !request.wants_json() {
         inertia::flash(
@@ -233,7 +273,7 @@ fn changed(request: &Request, issue: Issue, toast: &'static str) -> laravel::Res
     }
     #[cfg(not(feature = "ui"))]
     let _ = (request, toast);
-    Ok(Json(issue).into_response())
+    Ok(Json(changed).into_response())
 }
 
 /// The monitor's pages, for the tabs between them.
@@ -244,6 +284,7 @@ struct Links {
     routes: String,
     queries: String,
     jobs: String,
+    heartbeats: String,
 }
 
 impl Links {
@@ -254,6 +295,7 @@ impl Links {
             routes: route!(routes::<U>)?,
             queries: route!(queries::<U>)?,
             jobs: route!(jobs::<U>)?,
+            heartbeats: route!(heartbeats::<U>)?,
         })
     }
 }
@@ -356,6 +398,20 @@ struct JobsPage {
     failing: Vec<Listed>,
     query: ReportAsked,
     links: Links,
+}
+
+#[derive(Serialize)]
+struct HeartbeatsPage {
+    heartbeats: Vec<ListedHeartbeat>,
+    links: Links,
+}
+
+/// A sign of life in the list, with where it is no longer watched, with `DELETE`.
+#[derive(Serialize)]
+struct ListedHeartbeat {
+    #[serde(flatten)]
+    heartbeat: Heartbeat,
+    forget: String,
 }
 
 /// What a report was asked for, with the defaults filled in.

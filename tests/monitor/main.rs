@@ -3,6 +3,7 @@
 mod commands;
 mod common;
 mod health;
+mod heartbeats;
 mod issues;
 #[cfg(feature = "mcp")]
 mod mcp;

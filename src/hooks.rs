@@ -11,6 +11,7 @@ use laravel::queue::events::{JobFailed, JobOutcome, JobProcessed};
 use laravel::schedule::events::ScheduledTaskFailed;
 
 use crate::Monitor;
+use crate::heartbeat::HEARTBEAT_JOB;
 use crate::recorder::Place;
 
 tokio::task_local! {
@@ -56,6 +57,9 @@ pub(crate) fn query(monitor: &Monitor, query: &QueryInfo) {
 }
 
 pub(crate) fn job_processed(monitor: &Monitor, event: &Event<JobProcessed>) {
+    if event.job.name == HEARTBEAT_JOB {
+        return;
+    }
     let failed = matches!(event.outcome, JobOutcome::Failed);
     monitor
         .recorder

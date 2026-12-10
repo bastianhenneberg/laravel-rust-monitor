@@ -164,6 +164,8 @@ pub struct Overview {
     pub p95_ms: Option<f64>,
     /// The routes with the highest 95th percentile.
     pub slowest: Vec<TimingSummary>,
+    /// Signs of life that are late now: the scheduler, a watched queue or a scheduled task.
+    pub late_heartbeats: u64,
 }
 
 /// Jobs over a period: their timings, and the groups of jobs that failed and nobody resolved.
@@ -185,14 +187,17 @@ pub struct JobsReport {
 pub async fn overview<U: MonitorViewer>(viewer: &U, period: Period) -> laravel::Result<Overview> {
     allowed(viewer).await?;
     let since = period.since();
-    let (open_issues, new_issues): (Option<i64>, Option<i64>) = db::table("monitor_issues")
-        .select([
-            db::raw!("sum(case when resolved_at is null then 1 else 0 end)"),
-            db::raw!("sum(case when first_seen_at >= {since} then 1 else 0 end)"),
-        ])
-        .first()
-        .await?
-        .unwrap_or_default();
+    let now = laravel::now().timestamp();
+    let (open_issues, new_issues, late_heartbeats): (Option<i64>, Option<i64>, Option<i64>) =
+        db::table("monitor_issues")
+            .select([
+                db::raw!("sum(case when resolved_at is null then 1 else 0 end)"),
+                db::raw!("sum(case when first_seen_at >= {since} then 1 else 0 end)"),
+                db::raw!("(select count(*) from monitor_heartbeats where missed_at is not null or due_at < {now})"),
+            ])
+            .first()
+            .await?
+            .unwrap_or_default();
 
     let rows = timings("request", since).await?;
     let mut all = Histogram::default();
@@ -217,6 +222,7 @@ pub async fn overview<U: MonitorViewer>(viewer: &U, period: Period) -> laravel::
             .percentile(0.95)
             .map(|p95| millis(p95).min(micros_as_millis(longest_us))),
         slowest: routes,
+        late_heartbeats: count(late_heartbeats.unwrap_or_default()),
     })
 }
 

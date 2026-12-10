@@ -17,6 +17,8 @@ pub(crate) struct Settings {
     pub(crate) keep_history: Duration,
     pub(crate) mail: bool,
     pub(crate) prune_at: String,
+    pub(crate) late_after: Duration,
+    pub(crate) watched_queues: Vec<String>,
 }
 
 impl Default for Settings {
@@ -34,6 +36,8 @@ impl Default for Settings {
             keep_history: Duration::from_secs(30 * DAY),
             mail: true,
             prune_at: "03:17".to_owned(),
+            late_after: Duration::from_mins(5),
+            watched_queues: vec![crate::heartbeat::DEFAULT_QUEUE.to_owned()],
         }
     }
 }

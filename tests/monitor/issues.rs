@@ -7,12 +7,13 @@ use laravel_rust_monitor::events::{IssueReopened, IssueResolved};
 
 use crate::common::{self, User, issue};
 
-const PAGES: [&str; 6] = [
+const PAGES: [&str; 7] = [
     "/admin/monitor",
     "/admin/monitor/issues",
     "/admin/monitor/routes",
     "/admin/monitor/queries",
     "/admin/monitor/jobs",
+    "/admin/monitor/heartbeats",
     "/admin/monitor/issues/1",
 ];
 

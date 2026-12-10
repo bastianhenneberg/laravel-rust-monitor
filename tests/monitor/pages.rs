@@ -9,13 +9,14 @@ use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_monitor::assert_ui_current;
 
-use crate::common::{self, User, counting_queries, issue, timing};
+use crate::common::{self, User, counting_queries, heartbeat, issue, timing};
 
 #[laravel::test(app = common::create)]
 async fn the_front_page_shows_the_figures_and_links_its_parts(app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;
     issue("/orders/{order}", 1).await?;
     timing("request", "GET /orders/{order}", 5, &[20, 40], 1).await?;
+    heartbeat("task", "reports:send", -3).await?;
 
     app.get("/admin/monitor?period=week")
         .acting_as(&ada)
@@ -26,12 +27,61 @@ async fn the_front_page_shows_the_figures_and_links_its_parts(app: Application) 
         .equals("overview.open_issues", 1)
         .equals("overview.requests", 2)
         .equals("overview.slowest.0.name", "GET /orders/{order}")
+        .equals("overview.late_heartbeats", 1)
         .satisfies("links.overview", |link: String| link.ends_with("/admin/monitor"))
         .satisfies("links.issues", |link: String| link.ends_with("/admin/monitor/issues"))
         .satisfies("links.routes", |link: String| link.ends_with("/admin/monitor/routes"))
         .satisfies("links.queries", |link: String| link.ends_with("/admin/monitor/queries"))
-        .satisfies("links.jobs", |link: String| link.ends_with("/admin/monitor/jobs"));
+        .satisfies("links.jobs", |link: String| link.ends_with("/admin/monitor/jobs"))
+        .satisfies("links.heartbeats", |link: String| {
+            link.ends_with("/admin/monitor/heartbeats")
+        });
 
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn the_signs_of_life_show_with_where_each_is_forgotten(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let id = heartbeat("task", "reports:send", -3).await?;
+
+    app.get("/admin/monitor/heartbeats")
+        .acting_as(&ada)
+        .await
+        .assert_inertia()
+        .component("vendor/monitor/Heartbeats")
+        .has_count("heartbeats", 1)
+        .equals("heartbeats.0.name", "reports:send")
+        .equals("heartbeats.0.kind", "task")
+        .satisfies("heartbeats.0.late_since", |late: String| !late.is_empty())
+        .satisfies("heartbeats.0.forget", move |link: String| {
+            link.ends_with(&format!("/admin/monitor/heartbeats/{id}"))
+        });
+
+    Ok(())
+}
+
+#[laravel::test(app = common::create)]
+async fn forgetting_on_the_page_leads_back_with_a_toast(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let id = heartbeat("task", "reports:send", -3).await?;
+    let page = "/admin/monitor/heartbeats";
+
+    app.delete(format!("{page}/{id}"))
+        .acting_as(&ada)
+        .header("accept", "text/html, application/xhtml+xml")
+        .header("referer", page)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .component("vendor/monitor/Heartbeats")
+        .has_count("heartbeats", 0)
+        .flash(
+            "toast",
+            json!({ "type": "success", "message": "monitor.heartbeat.forgotten" }),
+        );
+
+    app.assert_database_count("monitor_heartbeats", 0).await;
     Ok(())
 }
 
@@ -192,6 +242,7 @@ async fn each_page_asks_the_database_at_most_twice(app: Application) -> laravel:
         ("/admin/monitor/routes".to_owned(), 1),
         ("/admin/monitor/queries".to_owned(), 1),
         ("/admin/monitor/jobs".to_owned(), 2),
+        ("/admin/monitor/heartbeats".to_owned(), 1),
     ];
 
     for (page, expected) in pages {

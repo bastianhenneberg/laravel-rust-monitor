@@ -14,6 +14,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ```
 
 - **Fehler nach Stelle gruppiert.** Ein Serverfehler einer Anfrage, ein fehlgeschlagener Job und eine fehlgeschlagene geplante Aufgabe zählen je unter der Stelle im Code, von der sie kommen, mit Anzahl und seit wann; eine erledigte Gruppe, die wieder fehlschlägt, ist wieder offen.
+- **Lebenszeichen.** Der Scheduler, ein Worker für jede beobachtete Warteschlange und jede geplante Aufgabe zu ihrer Zeit: Was zu spät ist, wird als Fehlergruppe gemeldet und gemailt, ohne eine Zeile Einrichtung, denn der Zeitplan selbst sagt, wann jede Aufgabe fällig ist.
 - **Langsame Seiten, Abfragen und Jobs.** Seiten nach Methode und Routenmuster mit p50, p95 und p99, Jobs nach Name, Abfragen nach ihrer Form und der Stelle, an der die Anwendung sie gebaut hat.
 - **Keine Werte, nur Formen.** Routenmuster statt Pfade, Abfragen mit Platzhaltern, Meldungen mit maskierten Werten. Die Mail nennt Typ und Stelle des Fehlers, nie seine Meldung.
 - **Billig in der Anfrage.** Gezählt wird im Speicher des Prozesses; ein Tick schreibt alle zehn Sekunden, außerhalb jeder Anfrage. Ausgeschaltet kehrt jeder Haken nach dem Lesen eines atomaren Werts zurück.
@@ -76,8 +77,10 @@ Ohne Einstellungen ist eine Seite ab 1 s langsam, eine Abfrage ab 100 ms und ein
 | `keep_measurements_for(dauer)` | Wie lange Zeiten und langsame Abfragen bleiben. |
 | `keep_issue_history_for(dauer)` | Wie lange die stündlichen Fehlerzahlen und erledigte Gruppen, die nicht wiederkamen, bleiben. Offene Gruppen bleiben, bis jemand sie erledigt. |
 | `without_mail()` | Schickt keine Mail; Fehler werden weiter festgehalten und gezeigt. |
+| `late_after(dauer)` | Die Gnadenfrist der [Lebenszeichen](#lebenszeichen): Scheduler, Warteschlange oder Aufgabe gelten als nicht laufend, wenn sie so viel zu spät sind; ohne Angabe 5 Minuten. |
+| `watch_queue(queue)` | Beobachtet zusätzlich, dass ein Worker die Jobs von `queue` abholt; die Standard-Warteschlange wird immer beobachtet. |
 
-Der Provider plant `monitor:prune` täglich um 03:17 UTC, oder zur Zeit, die `prune_daily_at("HH:MM")` setzt, und `monitor:compact` stündlich, jeweils auf einem Runner; lass deinen Scheduler also wie gewohnt laufen.
+Der Provider plant `monitor:prune` täglich um 03:17 UTC, oder zur Zeit, die `prune_daily_at("HH:MM")` setzt, und `monitor:compact` stündlich, jeweils auf einem Runner, und `monitor:heartbeat` jede Minute auf jedem Runner; lass deinen Scheduler also wie gewohnt laufen.
 
 ## 3. Migrieren
 
@@ -85,7 +88,7 @@ Der Provider plant `monitor:prune` täglich um 03:17 UTC, oder zur Zeit, die `pr
 laravel migrate
 ```
 
-Das legt `monitor_issues`, `monitor_issue_counts`, `monitor_timings` und `monitor_queries` an.
+Das legt `monitor_issues`, `monitor_issue_counts`, `monitor_timings`, `monitor_queries` und `monitor_heartbeats` an.
 
 ## 4. Sagen, wer hineinsehen darf
 
@@ -180,9 +183,21 @@ Wer welche Gruppe erledigt oder wieder geöffnet hat, ist etwas für dein Audit-
 
 Taucht eine Fehlergruppe zum ersten Mal auf oder kommt sie zurück, nachdem sie erledigt war, bekommt jeder, den `monitor_recipients` nennt, eine Mail in seiner Sprache. Sie geht vom Tick aus, nie aus einer Anfrage, einmal je Gruppe, wie viele Prozesse sie auch sahen, höchstens fünf in der Stunde; was darüber geht, kommt als eine Mail nach der Stunde. Die Mail ist reiner Text mit `Auto-Submitted: auto-generated` (RFC 3834) und nennt Typ des Fehlers, wo er geschah und die Stelle im Code, nie seine Meldung, in der Daten eines Nutzers stehen könnten.
 
+## Lebenszeichen
+
+Ein Monitor in der Anwendung sieht Fehler nur von Arbeit, die läuft. Ob sie überhaupt läuft, beobachtet er über Lebenszeichen, wie Healthchecks.io, Cronitor oder Oh Dear von außen, mit einer erwarteten Zeit und einer Gnadenfrist:
+
+- **Der Scheduler.** Das Paket plant `monitor:heartbeat` jede Minute; jeder Lauf ist das Lebenszeichen des Schedulers. Ein Scheduler, der nie lief, wird ab der ersten Prüfung erwartet.
+- **Jede beobachtete Warteschlange.** Jede Minute schickt `monitor:heartbeat` der Standard-Warteschlange und jeder aus `watch_queue` einen kleinen Job; der Worker, der ihn abholt, antwortet. Solange ein Job noch wartet, kommt bis zum Ende der Gnadenfrist kein zweiter, ein stehender Worker findet also einen Job, nicht einen je Minute.
+- **Jede geplante Aufgabe.** Niemand sagt dem Monitor, was er erwarten soll: Jedes Mal, wenn der Scheduler eine Aufgabe startet oder überspringt, kommt ihr Cron-Ausdruck mit dem Ereignis, so wie der Scheduler ihn aus `daily_at`, `hourly` und den übrigen gebaut hat, und der Monitor rechnet aus, wann sie wieder fällig ist. Eine Aufgabe lernt er bei ihrem ersten Lauf. Eine übersprungene Aufgabe, durch ihr `when`, einen anderen Runner oder ihre Überlappungssperre, zählt als gesehen: Der Scheduler hatte sie in der Hand.
+
+Jede Minute sucht jeder Server-Prozess und Queue-Worker, und `monitor:heartbeat` selbst, mit einer Abfrage über einen Index, was später ist als seine Zeit plus Gnadenfrist. Was zu spät ist, wird einmal gemeldet, als Fehlergruppe seiner Art (`monitor::SchedulerStopped`, `monitor::QueueStalled`, `monitor::TaskMissed`), und erreicht so die [Mail](#mail) und ihre Grenzen wie jeder Fehler; wieder gemeldet wird es, wenn es zurückkam und wieder zu spät ist. Solange der Scheduler zu spät ist, werden die Aufgaben, die er nicht gestartet hat, nicht einzeln gemeldet. Ein Scheduler, der zurückkommt, ohne dass jemand geprüft hat, etwa wo er der einzige Prozess ist, meldet bei seiner Rückkehr, dass er stand.
+
+Die Seite `/monitor/heartbeats` listet sie, mit Takt, letztem Lebenszeichen, letztem Lauf und der Zeit, bis zu der jedes fällig ist; die Übersicht zählt, was zu spät ist, ebenso `HealthSnapshot::heartbeats`. Eine Aufgabe, die der Zeitplan nicht mehr hat, bleibt zu spät, bis jemand sie dort oder mit dem MCP-Werkzeug nicht mehr überwacht, oder bis `monitor:prune` sie nach der Zeit der Fehlerhistorie vergisst; ab ihrem nächsten Lauf wird sie wieder überwacht. Nicht mehr überwachen löst `events::HeartbeatForgotten` aus, für dein Audit-Log. Nach einer Pause wieder eingeschaltet, erwartet der Monitor alles neu: den Scheduler innerhalb der Gnadenfrist, jede Aufgabe ab ihrem nächsten Lauf.
+
 ## MCP
 
-Mit `mcp` gibt `laravel_rust_monitor::mcp::tools(area)` die Werkzeuge des Monitors für einen Bereich deiner Einrichtung von [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access): `monitor_overview`, `monitor_issues_list`, `monitor_issue_show`, `monitor_issue_resolve`, `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries` und `monitor_jobs`. Leg sie in einen Bereich, den nur erreicht, wer in den Monitor sehen darf, damit niemand sonst sie gelistet sieht.
+Mit `mcp` gibt `laravel_rust_monitor::mcp::tools(area)` die Werkzeuge des Monitors für einen Bereich deiner Einrichtung von [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access): `monitor_overview`, `monitor_issues_list`, `monitor_issue_show`, `monitor_issue_resolve`, `monitor_issue_reopen`, `monitor_slow_routes`, `monitor_slow_queries`, `monitor_jobs`, `monitor_heartbeats` und `monitor_heartbeat_forget`. Leg sie in einen Bereich, den nur erreicht, wer in den Monitor sehen darf, damit niemand sonst sie gelistet sieht.
 
 Dein Token-Inhaber nennt über `MonitorHolder` die Person hinter einem Token. Ein Inhaber, der keine Person ist, etwa ein Dienstkonto, findet nichts, weil beim Erledigen einer Gruppe festgehalten wird, wer es war:
 
@@ -201,11 +216,11 @@ let mut tools = my_tools();
 tools.extend(laravel_rust_monitor::mcp::tools::<User>(Area::Admin));
 ```
 
-Jedes Werkzeug fragt `may_monitor`, bevor es seine Argumente liest, und antwortet allen, die nicht hineinsehen dürfen, mit „nicht gefunden“. Die Werkzeuge antworten, was das JSON der Seiten antwortet; Listen kommen unter einem Namen, etwa `{ "routes": [...] }`, die Fehlergruppen seitenweise mit `current_page`, `last_page`, `per_page` und `total`, die nächste Seite über das Argument `page`. Erledigen und Wiederöffnen protokolliert `laravel-rust-mcp-access`, Lesen nicht. Die Beschreibungen der Werkzeuge sind `MonitorText`e, übersetzt wie die Mails.
+Jedes Werkzeug fragt `may_monitor`, bevor es seine Argumente liest, und antwortet allen, die nicht hineinsehen dürfen, mit „nicht gefunden“. Die Werkzeuge antworten, was das JSON der Seiten antwortet; Listen kommen unter einem Namen, etwa `{ "routes": [...] }`, die Fehlergruppen seitenweise mit `current_page`, `last_page`, `per_page` und `total`, die nächste Seite über das Argument `page`. Erledigen, Wiederöffnen und das Vergessen eines Lebenszeichens protokolliert `laravel-rust-mcp-access`, Lesen nicht. Die Beschreibungen der Werkzeuge sind `MonitorText`e, übersetzt wie die Mails.
 
 ## Momentaufnahme
 
-`laravel_rust_monitor::snapshot(since)` gibt eine typisierte `HealthSnapshot` zurück: ob die Datenbank antwortet und wie schnell, die wartenden Jobs und wie lange der älteste wartet, die gespeicherten fehlgeschlagenen Jobs, die Laufzeit des Prozesses, den freien und gesamten Platz der Platte unter `storage` (unter Unix; anderswo keinen) sowie die Fehlergruppen und langsamen Abfragen seit `since`. Sie fragt niemanden um Erlaubnis und ist darum für deinen eigenen Code gedacht, etwa einen Job, der den Zustand der Anwendung alle paar Minuten an einen Überwachungsdienst meldet. Schieb `since` erst weiter, wenn die Meldung angekommen ist, dann geht nichts verloren, wenn eine scheitert.
+`laravel_rust_monitor::snapshot(since)` gibt eine typisierte `HealthSnapshot` zurück: ob die Datenbank antwortet und wie schnell, die wartenden Jobs und wie lange der älteste wartet, die gespeicherten fehlgeschlagenen Jobs, die Laufzeit des Prozesses, den freien und gesamten Platz der Platte unter `storage` (unter Unix; anderswo keinen), die [Lebenszeichen](#lebenszeichen) sowie die Fehlergruppen und langsamen Abfragen seit `since`. Sie fragt niemanden um Erlaubnis und ist darum für deinen eigenen Code gedacht, etwa einen Job, der den Zustand der Anwendung alle paar Minuten an einen Überwachungsdienst meldet. Schieb `since` erst weiter, wenn die Meldung angekommen ist, dann geht nichts verloren, wenn eine scheitert.
 
 ## Konsole
 
@@ -226,6 +241,7 @@ Führe nach `cargo update` mit `ui` `laravel monitor:ui` aus, damit die Seiten i
 
 - **Nur Fehler mit einem Ort zum Zählen.** Fehler in einer Anfrage, einem Job oder einer geplanten Aufgabe zählen. Fehler in einem Konsolenbefehl oder einem Tick nicht, ebenso wenig die von Anfragen außerhalb der Middleware-Gruppen `web` und `api` oder in globaler Middleware, die noch keine Route haben.
 - **Geplante Aufgaben werden nach ihrem Lauf geschrieben.** Der Scheduler führt keine Ticks aus: Der Monitor liest den Schalter vor jeder Aufgabe und schreibt danach, so kommen ihr Fehlschlag und ihre langsamen Abfragen direkt nach der Aufgabe an.
+- **Lebenszeichen brauchen einen Prozess, der prüft.** Steht die ganze Anwendung, Server, Worker und Scheduler, bleibt niemand, der es meldet: Das deckt eine Prüfung der Momentaufnahme von außen ab. Eine Aufgabe wird erst ab ihrem ersten Lauf beobachtet, und eine Aufgabe, deren Überlappungssperre hängt, zählt als übersprungen, nicht als verpasst; die Seite zeigt ihren letzten Lauf getrennt vom letzten Lebenszeichen.
 - **Höchstens eine Mail je Gruppe.** Scheitert das Einreihen der Mail einer Gruppe, bleibt die Gruppe ohne Mail, statt zwei zu bekommen.
 - **Begrenzter Speicher.** Über 500 Routen oder Jobs in zehn Minuten zählt der Rest unter `(others)`; über 500 langsame Abfragen oder 200 neue Fehlergruppen in einem Schreiben landet der Rest als Warnung im Log.
 - **Weiter zurück ganze Stunden.** Jenseits der letzten zwei Stunden beginnt der Zeitraum eines Berichts zur vollen Stunde, weil die Stunden verdichtet werden.

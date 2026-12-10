@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
 import Issue from '../../pages/vendor/monitor/Issue';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
+import { type MonitorIssue } from '../../vendor/monitor/types';
 import { inLocale, issue, links, path, Ui } from '../ui';
 
 // The router's methods, as setup.ts watches them.
@@ -18,12 +19,15 @@ describe.each(['de', 'en'])('Issue (%s)', (locale) => {
 
     beforeEach(() => vi.clearAllMocks());
 
-    function show(state: { status: 'open' } | { status: 'resolved'; at: string; by: number | null }) {
+    function show(
+        state: { status: 'open' } | { status: 'resolved'; at: string; by: number | null },
+        shown: MonitorIssue = issue,
+    ) {
         inLocale(locale);
         render(
             <Ui>
                 <Issue
-                    issue={issue}
+                    issue={shown}
                     place="GET /orders/{order}"
                     state={state}
                     hours={[
@@ -51,6 +55,23 @@ describe.each(['de', 'en'])('Issue (%s)', (locale) => {
         // The hour from 400 hours ago lies before the seven days.
         expect(screen.getByRole('img', { name: t('monitor.issue.history_label').replace(':count', '7') })).toBeTruthy();
         expect(screen.getByText(t('monitor.issue.now'))).toBeTruthy();
+    });
+
+    it('names a sign of life that did not come by what is late', () => {
+        show(
+            { status: 'open' },
+            {
+                ...issue,
+                kind: 'task',
+                exception_type: 'monitor::TaskMissed',
+                code_location: null,
+                message: '0 * * * *',
+            },
+        );
+
+        expect(screen.getByRole('heading', { level: 1, name: t('monitor.lapses.task_missed') })).toBeTruthy();
+        expect(screen.getByText(t('monitor.lapses.hint'))).toBeTruthy();
+        expect(screen.getByText('0 * * * *')).toBeTruthy();
     });
 
     it('resolves an open group', async () => {

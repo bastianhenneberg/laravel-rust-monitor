@@ -32,10 +32,12 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(test_migrations())
         .with_providers(move |providers| {
+            // The scheduler doesn't run in most tests: its sign of life is expected only where a test says so.
             providers.add(adjust(
                 MonitorServiceProvider::<Admin>::new()
                     .slow_queries_after(Duration::ZERO)
-                    .ignore_route("/health/*"),
+                    .ignore_route("/health/*")
+                    .late_after(1.day()),
             ));
         })
         .with_routing(|routing, _| {
@@ -87,6 +89,12 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
         })
         .with_schedule(|schedule, _| {
             schedule.call(nightly_import).every_minute().name("nightly-import");
+            schedule.call(async || {}).hourly().name("hourly-report");
+            schedule
+                .call(async || {})
+                .every_minute()
+                .when(async || false)
+                .name("never-today");
         })
         .refresh_database()
 }
@@ -161,6 +169,8 @@ impl MonitorViewer for Admin {
             MonitorText::IssueBack { origin } => format!("Fehler wieder da in {origin}"),
             MonitorText::MoreIssues { count } => format!("{count} weitere neue Fehler"),
             MonitorText::Open => "Im Monitor öffnen".to_owned(),
+            MonitorText::SchedulerStopped => "Der Scheduler läuft nicht".to_owned(),
+            MonitorText::TaskMissed { origin } => format!("Die geplante Aufgabe {origin} ist nicht gelaufen"),
             other => other.english(),
         }
     }
@@ -857,6 +867,7 @@ fn second_process() -> Monitor {
         started: Instant::now(),
         writing: Arc::default(),
         digest_checked: Arc::default(),
+        pace: Arc::default(),
     }
 }
 
@@ -1211,4 +1222,316 @@ async fn cost_of_monitoring_a_request(app: Application) {
     }
     let [off, on] = spent.map(|spent| spent / (ROUNDS / 2 * REQUESTS));
     println!("monitor off: {off:?} a request, on: {on:?} a request");
+}
+
+// Signs of life. The scheduler runs here with `schedule:run` at a fixed time, as cron would start it.
+
+fn create_watching() -> Application {
+    configure_with(|monitor| monitor.late_after(5.minutes())).create()
+}
+
+fn at(iso: &str) -> Timestamp {
+    iso.parse().unwrap()
+}
+
+async fn heartbeat(name: &str) -> crate::heartbeat::HeartbeatRecord {
+    crate::heartbeat::HeartbeatRecord::query()
+        .filter(crate::heartbeat::HeartbeatRecord::name.eq(name))
+        .first()
+        .await
+        .unwrap()
+        .unwrap_or_else(|| panic!("no sign of life of {name}"))
+}
+
+/// The error groups of signs of life that didn't come: type, where, how often.
+async fn lapses() -> Vec<(String, String, i64)> {
+    db::table("monitor_issues")
+        .select(["exception_type", "origin", "occurrences"])
+        .filter(col("exception_type").like("monitor::%"))
+        .order_by(col("origin"))
+        .get()
+        .await
+        .unwrap()
+}
+
+/// As if the scheduler had run every minute until `seen`, and started every task but `missing`.
+async fn all_but_seen_at(missing: &str, seen: Timestamp) {
+    db::table("monitor_heartbeats")
+        .filter(col("name").ne(missing))
+        .update(db::values! { last_seen_at: seen, due_at: seen.checked_add(6.minutes()).unwrap() })
+        .await
+        .unwrap();
+}
+
+#[laravel::test(app = create_watching)]
+async fn the_scheduler_and_each_task_are_expected_by_their_next_run_and_the_grace_period(app: Application) {
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+
+    app.command("schedule:run").await;
+
+    let scheduler = heartbeat("schedule:run").await;
+    assert_eq!(scheduler.kind, crate::heartbeat::HeartbeatKind::Scheduler);
+    assert_eq!(scheduler.last_seen_at, Some(at("2026-12-10T10:00:00Z")));
+    assert_eq!(scheduler.due_at, Some(at("2026-12-10T10:06:00Z")));
+    let hourly = heartbeat("hourly-report").await;
+    assert_eq!(hourly.expression.as_deref(), Some("0 * * * *"));
+    assert_eq!(hourly.last_ran_at, Some(at("2026-12-10T10:00:00Z")));
+    assert_eq!(hourly.due_at, Some(at("2026-12-10T11:05:00Z")));
+    // A failing task started all the same.
+    assert_eq!(
+        heartbeat("nightly-import").await.due_at,
+        Some(at("2026-12-10T10:06:00Z"))
+    );
+    // A task its predicate skips is seen, but didn't run.
+    let skipped = heartbeat("never-today").await;
+    assert_eq!(skipped.last_seen_at, Some(at("2026-12-10T10:00:00Z")));
+    assert_eq!(skipped.last_ran_at, None);
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_task_that_doesnt_start_by_its_time_is_reported_once_and_mailed(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    all_but_seen_at("hourly-report", at("2026-12-10T11:06:00Z")).await;
+    // The hourly task didn't run at 11:00, and is 5 minutes late at 11:05.
+    app.travel_to(at("2026-12-10T11:06:00Z"));
+
+    app.tick("monitor").await.unwrap();
+    app.travel(1.minute());
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(
+        lapses().await,
+        [("monitor::TaskMissed".to_owned(), "hourly-report".to_owned(), 1)]
+    );
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        mail.has_to("anna@example.com") && mail.subject() == "Die geplante Aufgabe hourly-report ist nicht gelaufen"
+    });
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        mail.has_to("ben@example.com")
+            && mail.subject() == "The scheduled task hourly-report didn't run"
+            && mail
+                .text()
+                .is_some_and(|text| text.contains("/super-admin/monitor/issues/"))
+    });
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_task_that_runs_again_is_reported_again_the_next_time_it_doesnt(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    all_but_seen_at("hourly-report", at("2026-12-10T11:06:00Z")).await;
+    app.travel_to(at("2026-12-10T11:06:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    all_but_seen_at("hourly-report", at("2026-12-10T11:59:00Z")).await;
+    app.travel_to(at("2026-12-10T12:00:00Z"));
+    app.command("schedule:run").await;
+    assert_eq!(heartbeat("hourly-report").await.missed_at, None);
+    all_but_seen_at("hourly-report", at("2026-12-10T13:06:00Z")).await;
+    app.travel_to(at("2026-12-10T13:06:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(
+        lapses().await,
+        [("monitor::TaskMissed".to_owned(), "hourly-report".to_owned(), 2)]
+    );
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_stopped_scheduler_is_reported_once_without_the_tasks_it_didnt_start(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+
+    app.travel_to(at("2026-12-10T11:30:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(
+        lapses().await,
+        [("monitor::SchedulerStopped".to_owned(), "schedule:run".to_owned(), 1)]
+    );
+    mails.assert_queued_where::<IssueMail>(|mail| {
+        mail.has_to("anna@example.com") && mail.subject() == "Der Scheduler läuft nicht"
+    });
+
+    // Back, it is on time again, and what it didn't start meanwhile isn't reported either.
+    app.travel(1.minute());
+    app.command("schedule:run").await;
+    app.tick("monitor").await.unwrap();
+    assert_eq!(heartbeat("schedule:run").await.missed_at, None);
+    assert_eq!(lapses().await.len(), 1, "{:?}", lapses().await);
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_scheduler_that_comes_back_reports_that_it_stopped_when_nobody_checked(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    app.resolve::<Monitor>().await.recorder.switch(false);
+
+    app.travel_to(at("2026-12-10T12:00:00Z"));
+    app.command("schedule:run").await;
+
+    assert_eq!(
+        lapses().await,
+        [("monitor::SchedulerStopped".to_owned(), "schedule:run".to_owned(), 1)]
+    );
+    assert_eq!(heartbeat("schedule:run").await.due_at, Some(at("2026-12-10T12:06:00Z")));
+    assert_eq!(
+        heartbeat("hourly-report").await.due_at,
+        Some(at("2026-12-10T13:05:00Z"))
+    );
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_scheduler_that_never_ran_is_expected_from_the_first_check(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.tick("monitor").await.unwrap();
+    assert_eq!(heartbeat("schedule:run").await.due_at, Some(at("2026-12-10T10:05:00Z")));
+
+    app.travel(6.minutes());
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(
+        lapses().await,
+        [("monitor::SchedulerStopped".to_owned(), "schedule:run".to_owned(), 1)]
+    );
+}
+
+#[laravel::test]
+async fn a_worker_answers_the_job_the_monitor_sends_its_queue() {
+    let app = configure_with(|monitor| monitor.late_after(5.minutes()).watch_queue("mails"))
+        .with_envs([("QUEUE_CONNECTION", "database")])
+        .create();
+    app.scope(async || {
+        let _mails = mail::fake();
+        crate::activate().await.unwrap();
+        app.travel_to(at("2026-12-10T10:00:00Z"));
+        app.command("schedule:run").await;
+        app.travel(1.minute());
+        app.command("schedule:run").await;
+
+        // One job for each queue, not one each minute while it waits.
+        let queues: Vec<String> = db::table("jobs").order_by(col("queue")).pluck("queue").await.unwrap();
+        assert_eq!(queues, ["default", "mails"]);
+        assert_eq!(heartbeat("default").await.due_at, Some(at("2026-12-10T10:05:00Z")));
+
+        app.travel(5.minutes());
+        app.tick("monitor").await.unwrap();
+        assert_eq!(
+            lapses().await,
+            [
+                ("monitor::QueueStalled".to_owned(), "default".to_owned(), 1),
+                ("monitor::QueueStalled".to_owned(), "mails".to_owned(), 1),
+            ]
+        );
+
+        app.command("queue:work --queue=default,mails --stop-when-empty").await;
+        let default = heartbeat("default").await;
+        assert_eq!(default.last_seen_at, Some(at("2026-12-10T10:06:00Z")));
+        assert_eq!((default.sent_at, default.due_at, default.missed_at), (None, None, None));
+        // The monitor's own job isn't one of the application's.
+        let window = recorded(&app).await;
+        assert!(
+            window.buckets.values().all(|bucket| bucket.jobs.is_empty()),
+            "{:?}",
+            window.buckets
+        );
+    })
+    .await;
+}
+
+fn create_queueing() -> Application {
+    configure_with(|monitor| monitor.late_after(5.minutes()))
+        .with_envs([("QUEUE_CONNECTION", "database")])
+        .create()
+}
+
+#[laravel::test(app = create_queueing)]
+async fn a_queue_whose_job_still_waits_gets_another_only_after_the_grace_period(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    let sent = || async {
+        db::table("monitor_heartbeats")
+            .filter(col("kind").eq("queue"))
+            .value::<Option<Timestamp>>("sent_at")
+            .await
+            .unwrap()
+            .flatten()
+    };
+    db::table("monitor_heartbeats")
+        .insert(db::values! {
+            kind: "queue",
+            fingerprint: crate::recorder::Fingerprint::of(&["queue", "default"]).to_hex(),
+            name: "default",
+            sent_at: at("2026-12-10T09:58:00Z"),
+            due_at: at("2026-12-10T10:03:00Z"),
+        })
+        .await
+        .unwrap();
+
+    crate::heartbeat::beat().await.unwrap();
+    assert_eq!(sent().await, Some(at("2026-12-10T09:58:00Z")));
+
+    app.travel_to(at("2026-12-10T10:03:00Z"));
+    crate::heartbeat::beat().await.unwrap();
+    assert_eq!(sent().await, Some(at("2026-12-10T10:03:00Z")));
+    // It stays due by when the first was.
+    assert_eq!(heartbeat("default").await.due_at, Some(at("2026-12-10T10:03:00Z")));
+}
+
+#[laravel::test(app = create_watching)]
+async fn switched_off_nothing_is_written_and_switched_on_nothing_old_is_reported(app: Application) {
+    let _mails = mail::fake();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    assert_eq!(db::table("monitor_heartbeats").count().await.unwrap(), 0);
+
+    crate::activate().await.unwrap();
+    app.command("schedule:run").await;
+    app.travel_to(at("2026-12-12T10:00:00Z"));
+    crate::activate().await.unwrap();
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(lapses().await, []);
+    assert_eq!(heartbeat("hourly-report").await.due_at, None);
+    assert_eq!(heartbeat("schedule:run").await.due_at, Some(at("2026-12-12T10:05:00Z")));
+}
+
+#[laravel::test(app = create)]
+async fn pruning_forgets_tasks_the_schedule_no_longer_has(app: Application) {
+    let now = laravel::now().timestamp();
+    let task = |name: &str, seen: Timestamp| {
+        db::values! {
+            kind: "task", fingerprint: crate::recorder::Fingerprint::of(&[name]).to_hex(), name: name,
+            last_seen_at: seen,
+        }
+    };
+    db::table("monitor_heartbeats")
+        .insert([
+            task(
+                "gone",
+                now.checked_sub(laravel::time::SignedDuration::from_hours(31 * 24))
+                    .unwrap(),
+            ),
+            task("kept", now),
+        ])
+        .await
+        .unwrap();
+
+    app.command("monitor:prune").await.assert_successful();
+
+    let names: Vec<String> = db::table("monitor_heartbeats").pluck("name").await.unwrap();
+    assert_eq!(names, ["kept"]);
 }

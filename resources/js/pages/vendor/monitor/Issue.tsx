@@ -8,7 +8,7 @@ import { HourChart } from '../../../vendor/monitor/components/HourChart';
 import { Path } from '../../../vendor/monitor/components/Path';
 import { count, moment } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, Section, Stat } from '../../../vendor/monitor/frame';
-import { useTranslation } from '../../../vendor/monitor/i18n';
+import { isLapse, issueTitle, useTranslation } from '../../../vendor/monitor/i18n';
 import { type MonitorIssue, type MonitorLinks } from '../../../vendor/monitor/types';
 
 interface IssueProps {
@@ -25,7 +25,8 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const [processing, setProcessing] = useState(false);
-    const title = issue.exception_type;
+    const title = issueTitle(t, issue.exception_type);
+    const lapse = isLapse(issue.exception_type);
     const resolved = state.status === 'resolved';
 
     useEffect(() => {
@@ -81,10 +82,15 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
                 <Stat label={t('monitor.issue.last_seen')} value={moment(locale, issue.last_seen_at)} />
             </div>
 
-            <Section title={t('monitor.issue.message')} description={t('monitor.issue.message_hint')}>
-                <pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-                    {issue.message}
-                </pre>
+            <Section
+                title={t('monitor.issue.message')}
+                description={t(lapse ? 'monitor.lapses.hint' : 'monitor.issue.message_hint')}
+            >
+                {issue.message && (
+                    <pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+                        {issue.message}
+                    </pre>
+                )}
                 {issue.code_location && (
                     <p className="font-mono text-xs text-muted-foreground">
                         {t('monitor.columns.location')}: <Path muted>{issue.code_location}</Path>

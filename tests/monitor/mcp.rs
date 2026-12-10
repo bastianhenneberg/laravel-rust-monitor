@@ -8,12 +8,12 @@ use laravel_rust_mcp_access::{McpAction, Outcome};
 use serde_json::Value;
 
 use crate::common::mcp::{call, create_mcp, rpc, token};
-use crate::common::{User, issue, timing};
+use crate::common::{User, heartbeat, issue, timing};
 
 const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
 
 /// Every tool, with arguments it would take from someone who may look.
-fn every_tool(group: i64) -> [(&'static str, Value); 8] {
+fn every_tool(group: i64, sign: i64) -> [(&'static str, Value); 10] {
     [
         ("monitor_overview", json!({ "period": "week" })),
         ("monitor_issues_list", json!({ "status": "all" })),
@@ -23,20 +23,24 @@ fn every_tool(group: i64) -> [(&'static str, Value); 8] {
         ("monitor_slow_routes", json!({ "sort": "count" })),
         ("monitor_slow_queries", json!({ "period": "hour" })),
         ("monitor_jobs", json!({ "direction": "asc" })),
+        ("monitor_heartbeats", json!({})),
+        ("monitor_heartbeat_forget", json!({ "id": sign })),
     ]
 }
 
 #[laravel::test(app = create_mcp)]
 async fn a_client_without_a_token_is_turned_away(app: Application) -> laravel::Result<()> {
     let group = issue("/orders", 1).await?;
+    let sign = heartbeat("task", "reports:send", -3).await?;
 
-    for (tool, arguments) in every_tool(group) {
+    for (tool, arguments) in every_tool(group, sign) {
         rpc(&app, "", "tools/call", json!({ "name": tool, "arguments": arguments }))
             .await
             .assert_unauthorized();
     }
 
     assert_eq!(resolution(group).await?, None);
+    app.assert_database_count("monitor_heartbeats", 1).await;
     assert_eq!(McpAction::query().count().await?, 0);
 
     Ok(())
@@ -47,6 +51,7 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
     app: Application,
 ) -> laravel::Result<()> {
     let group = issue("/orders", 1).await?;
+    let sign = heartbeat("task", "reports:send", -3).await?;
     let bob = User::member().await?;
     let robot = create!(User {
         name: "Robot",
@@ -58,7 +63,7 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
 
     for holder in [&bob, &robot] {
         let token = token(holder).await?;
-        for (tool, arguments) in every_tool(group) {
+        for (tool, arguments) in every_tool(group, sign) {
             let refused = call(&app, &token, tool, arguments).await;
             assert_eq!(refused["isError"], json!(true), "{tool}");
             assert_eq!(refused["content"][0]["text"], json!(NOT_FOUND), "{tool}");
@@ -73,6 +78,7 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
             ("monitor_slow_routes", json!({ "sort": "median" })),
             ("monitor_slow_queries", json!({ "period": "year" })),
             ("monitor_jobs", json!({ "direction": "up" })),
+            ("monitor_heartbeat_forget", json!({ "id": "x" })),
         ] {
             let refused = call(&app, &token, tool, arguments).await;
             assert_eq!(refused["content"][0]["text"], json!(NOT_FOUND), "{tool}");
@@ -80,6 +86,7 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
     }
 
     assert_eq!(resolution(group).await?, None);
+    app.assert_database_count("monitor_heartbeats", 1).await;
     let logged = McpAction::query().get().await?;
     assert!(logged.iter().all(|action| action.outcome == Outcome::Denied));
 
@@ -98,6 +105,8 @@ async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel
         ("monitor_slow_routes", json!({ "sort": "median" }), "sort"),
         ("monitor_issues_list", json!({ "page": 0 }), "page"),
         ("monitor_issues_list", json!({ "kind": "cron" }), "kind"),
+        ("monitor_heartbeat_forget", json!({}), "id"),
+        ("monitor_heartbeat_forget", json!({ "id": 0 }), "id"),
     ] {
         let invalid = call(&app, &token, tool, arguments).await;
         assert_eq!(invalid["isError"], json!(true), "{tool}");
@@ -106,8 +115,10 @@ async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel
             "{tool}: {invalid}"
         );
     }
-    let missing = call(&app, &token, "monitor_issue_reopen", json!({ "id": 999 })).await;
-    assert_eq!(missing["content"][0]["text"], json!(NOT_FOUND));
+    for tool in ["monitor_issue_reopen", "monitor_heartbeat_forget"] {
+        let missing = call(&app, &token, tool, json!({ "id": 999 })).await;
+        assert_eq!(missing["content"][0]["text"], json!(NOT_FOUND), "{tool}");
+    }
 
     Ok(())
 }
@@ -157,6 +168,14 @@ async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<(
 
     let queries = call(&app, &token, "monitor_slow_queries", json!({})).await;
     assert_eq!(queries["structuredContent"], json!({ "queries": [] }));
+
+    heartbeat("task", "reports:send", -3).await?;
+    let heartbeats = call(&app, &token, "monitor_heartbeats", json!({})).await;
+    assert_eq!(
+        heartbeats["structuredContent"]["heartbeats"][0]["name"],
+        json!("reports:send")
+    );
+    assert!(heartbeats["structuredContent"]["heartbeats"][0]["late_since"].is_string());
 
     // Reading changes nothing, so nothing of it is logged...
     assert_eq!(McpAction::query().count().await?, 0);
@@ -253,12 +272,35 @@ async fn clients_learn_which_tools_only_read(app: Application) -> laravel::Resul
             ("monitor_slow_routes".to_owned(), true),
             ("monitor_slow_queries".to_owned(), true),
             ("monitor_jobs".to_owned(), true),
+            ("monitor_heartbeats".to_owned(), true),
+            ("monitor_heartbeat_forget".to_owned(), false),
         ]
     );
     assert!(
         listed["result"]["tools"][3]["description"]
             .as_str()
             .is_some_and(|text| text.starts_with("Marks an error group resolved."))
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn forgetting_a_sign_of_life_deletes_it_and_is_logged(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+    let sign = heartbeat("task", "reports:send", -3).await?;
+
+    let forgotten = call(&app, &token, "monitor_heartbeat_forget", json!({ "id": sign })).await;
+
+    assert_eq!(forgotten["isError"], json!(false));
+    assert_eq!(forgotten["structuredContent"]["name"], json!("reports:send"));
+    app.assert_database_count("monitor_heartbeats", 0).await;
+    let logged = McpAction::query().get().await?;
+    assert_eq!(logged.len(), 1);
+    assert_eq!(
+        (logged[0].tool.as_str(), logged[0].outcome),
+        ("monitor_heartbeat_forget", Outcome::Done)
     );
 
     Ok(())

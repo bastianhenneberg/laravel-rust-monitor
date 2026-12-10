@@ -87,7 +87,11 @@ p95_ms: number | null,
 /**
  * The routes with the highest 95th percentile.
  */
-slowest: Array<MonitorTiming>, };
+slowest: Array<MonitorTiming>, 
+/**
+ * Signs of life that are late now: the scheduler, a watched queue or a scheduled task.
+ */
+late_heartbeats: number, };
 type MonitorJobsReport = { 
 /**
  * Each job that ran.
@@ -171,3 +175,38 @@ state: MonitorIssueState,
  * Each hour it failed in, and how often.
  */
 hours: Array<MonitorIssueHour>, };
+type MonitorHeartbeatKind = "scheduler" | "queue" | "task";
+type MonitorHeartbeat = { 
+/**
+ * Its key.
+ */
+id: number, 
+/**
+ * What gives it.
+ */
+kind: MonitorHeartbeatKind, 
+/**
+ * `schedule:run`, the queue, or the task's name.
+ */
+name: string, 
+/**
+ * A task's five-field cron expression, in UTC.
+ */
+expression: string | null, 
+/**
+ * When it last gave a sign of life: the scheduler ran, a worker took the queue's job, or the scheduler started or
+ * skipped the task.
+ */
+last_seen_at: string | null, 
+/**
+ * When the scheduler last started the task, rather than skipping it.
+ */
+last_ran_at: string | null, 
+/**
+ * By when the next sign of life must come, grace period included; none while nothing is expected.
+ */
+due_at: string | null, 
+/**
+ * Since when it is late; none while it is on time.
+ */
+late_since: string | null, };

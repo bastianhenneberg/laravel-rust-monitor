@@ -23,6 +23,18 @@ pub enum MonitorText {
         /// How many came up without a mail of their own.
         count: u64,
     },
+    /// The subject of the mail when the scheduler gave no sign of life in time.
+    SchedulerStopped,
+    /// The subject of the mail when no worker took the job the monitor sent a queue in time.
+    QueueStalled {
+        /// The queue.
+        origin: String,
+    },
+    /// The subject of the mail when the scheduler didn't start a scheduled task by its time.
+    TaskMissed {
+        /// The task.
+        origin: String,
+    },
     /// Why the mail after the hour lists no errors.
     Explained,
     /// The label of the error's type.
@@ -49,6 +61,10 @@ pub enum MonitorText {
     QueriesTool,
     /// What the MCP tool `monitor_jobs` does.
     JobsTool,
+    /// What the MCP tool `monitor_heartbeats` does.
+    HeartbeatsTool,
+    /// What the MCP tool `monitor_heartbeat_forget` does.
+    ForgetHeartbeatTool,
 }
 
 impl MonitorText {
@@ -57,6 +73,9 @@ impl MonitorText {
         "monitor.mail.new_issue",
         "monitor.mail.issue_back",
         "monitor.mail.more_issues",
+        "monitor.mail.scheduler_stopped",
+        "monitor.mail.queue_stalled",
+        "monitor.mail.task_missed",
         "monitor.mail.explained",
         "monitor.mail.error",
         "monitor.mail.place",
@@ -70,6 +89,8 @@ impl MonitorText {
         "monitor.mcp.routes",
         "monitor.mcp.queries",
         "monitor.mcp.jobs",
+        "monitor.mcp.heartbeats",
+        "monitor.mcp.forget_heartbeat",
     ];
 
     /// The key to translate it under, such as `monitor.mail.new_issue`.
@@ -79,6 +100,9 @@ impl MonitorText {
             MonitorText::NewIssue { .. } => "monitor.mail.new_issue",
             MonitorText::IssueBack { .. } => "monitor.mail.issue_back",
             MonitorText::MoreIssues { .. } => "monitor.mail.more_issues",
+            MonitorText::SchedulerStopped => "monitor.mail.scheduler_stopped",
+            MonitorText::QueueStalled { .. } => "monitor.mail.queue_stalled",
+            MonitorText::TaskMissed { .. } => "monitor.mail.task_missed",
             MonitorText::Explained => "monitor.mail.explained",
             MonitorText::Error => "monitor.mail.error",
             MonitorText::Place => "monitor.mail.place",
@@ -92,6 +116,8 @@ impl MonitorText {
             MonitorText::RoutesTool => "monitor.mcp.routes",
             MonitorText::QueriesTool => "monitor.mcp.queries",
             MonitorText::JobsTool => "monitor.mcp.jobs",
+            MonitorText::HeartbeatsTool => "monitor.mcp.heartbeats",
+            MonitorText::ForgetHeartbeatTool => "monitor.mcp.forget_heartbeat",
         }
     }
 
@@ -108,7 +134,10 @@ impl MonitorText {
     #[must_use]
     pub fn replacements(&self) -> Vec<(&'static str, String)> {
         match self {
-            MonitorText::NewIssue { origin } | MonitorText::IssueBack { origin } => vec![("origin", origin.clone())],
+            MonitorText::NewIssue { origin }
+            | MonitorText::IssueBack { origin }
+            | MonitorText::QueueStalled { origin }
+            | MonitorText::TaskMissed { origin } => vec![("origin", origin.clone())],
             MonitorText::MoreIssues { count } => vec![("count", count.to_string())],
             _ => Vec::new(),
         }
@@ -122,6 +151,9 @@ impl MonitorText {
             MonitorText::IssueBack { origin } => format!("Error back in {origin}"),
             MonitorText::MoreIssues { count: 1 } => "1 more new error".to_owned(),
             MonitorText::MoreIssues { count } => format!("{count} more new errors"),
+            MonitorText::SchedulerStopped => "The scheduler isn't running".to_owned(),
+            MonitorText::QueueStalled { origin } => format!("No worker takes the jobs of the queue {origin}"),
+            MonitorText::TaskMissed { origin } => format!("The scheduled task {origin} didn't run"),
             MonitorText::Explained => {
                 "More new errors came up in the last hour than the monitor mails about one by one.".to_owned()
             }
@@ -155,6 +187,12 @@ impl MonitorText {
             MonitorText::JobsTool => "The queued jobs with their run times over the last hour, day or week, and the \
                 open error groups of jobs that failed for good."
                 .to_owned(),
+            MonitorText::HeartbeatsTool => "The signs of life of the scheduler, the watched queues and each scheduled \
+                task: when each came last, by when the next must come, and since when it is late."
+                .to_owned(),
+            MonitorText::ForgetHeartbeatTool => "Stops watching a sign of life, such as of a task the schedule no \
+                longer has. It is watched again once it comes again."
+                .to_owned(),
         }
     }
 }
@@ -169,6 +207,9 @@ mod tests {
             MonitorText::NewIssue { origin: String::new() },
             MonitorText::IssueBack { origin: String::new() },
             MonitorText::MoreIssues { count: 2 },
+            MonitorText::SchedulerStopped,
+            MonitorText::QueueStalled { origin: String::new() },
+            MonitorText::TaskMissed { origin: String::new() },
             MonitorText::Explained,
             MonitorText::Error,
             MonitorText::Place,
@@ -182,6 +223,8 @@ mod tests {
             MonitorText::RoutesTool,
             MonitorText::QueriesTool,
             MonitorText::JobsTool,
+            MonitorText::HeartbeatsTool,
+            MonitorText::ForgetHeartbeatTool,
         ];
 
         let keys: Vec<&str> = texts.iter().map(MonitorText::key).collect();

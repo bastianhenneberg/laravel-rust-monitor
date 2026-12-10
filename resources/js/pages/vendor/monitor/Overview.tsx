@@ -16,6 +16,7 @@ interface OverviewProps {
         failures: number;
         p95_ms: number | null;
         slowest: MonitorTiming[];
+        late_heartbeats: number;
     };
     links: MonitorLinks;
 }
@@ -40,7 +41,7 @@ export default function Overview({ overview, links }: OverviewProps) {
             />
             <MonitorTabs links={links} current="overview" />
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
                 <Stat label={t('monitor.overview.open_issues')} value={count(locale, overview.open_issues)} />
                 <Stat
                     label={t('monitor.overview.new_issues')}
@@ -58,6 +59,14 @@ export default function Overview({ overview, links }: OverviewProps) {
                     label={t('monitor.overview.p95')}
                     value={overview.p95_ms === null ? '–' : duration(locale, overview.p95_ms)}
                     hint={t('monitor.overview.p95_hint')}
+                />
+                <Stat
+                    label={t('monitor.overview.late_heartbeats')}
+                    value={
+                        overview.late_heartbeats === 0
+                            ? t('monitor.overview.all_on_time')
+                            : t('monitor.overview.late', { count: count(locale, overview.late_heartbeats) })
+                    }
                 />
             </div>
 

@@ -3,6 +3,49 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.5.0 – 2026-12-10
+
+The monitor watches that the application's background work runs at all: the scheduler, a worker for each watched
+queue, and each scheduled task by its time.
+
+### Upgrading
+
+1. Raise this dependency to `0.5` and run `laravel migrate`: it creates `monitor_heartbeats`.
+2. With `ui`, run `laravel monitor:ui`: it writes the new page `Heartbeats.tsx` and the changed ones.
+3. Translate the new keys of `MonitorText::KEYS`: `monitor.mail.scheduler_stopped`, `monitor.mail.queue_stalled`,
+   `monitor.mail.task_missed`, `monitor.mcp.heartbeats` and `monitor.mcp.forget_heartbeat`.
+4. Run the scheduler and a queue worker, as the package expects them now: a scheduler that doesn't run is reported
+   five minutes after the first check. An application whose jobs run only on other queues watches them with
+   `watch_queue`.
+
+### Added
+
+- Signs of life. The package schedules `monitor:heartbeat` every minute: the scheduler's sign of life, which also
+  sends each watched queue a small job its worker answers. Each scheduled task is expected by the next time its cron
+  expression names, which the scheduler reports with each start or skip, plus a grace period. What is late is reported
+  once as an error group, `monitor::SchedulerStopped`, `monitor::QueueStalled` or `monitor::TaskMissed`, and mailed
+  as errors are, within their limits.
+- `MonitorServiceProvider::late_after` sets the grace period, 5 minutes unless set; `watch_queue` watches a queue
+  beside the default one.
+- The page `/monitor/heartbeats` with `DELETE /monitor/heartbeats/{heartbeat}` to stop watching one, such as a task
+  the schedule no longer has; the `heartbeat` module with `list` and `forget`; `events::HeartbeatForgotten`.
+- The MCP tools `monitor_heartbeats` and `monitor_heartbeat_forget`.
+- `Overview::late_heartbeats` and `HealthSnapshot::heartbeats`.
+- `MonitorText::SchedulerStopped`, `QueueStalled`, `TaskMissed`, `HeartbeatsTool` and `ForgetHeartbeatTool`.
+
+### Changed
+
+- `monitor:prune` also forgets scheduled tasks not seen for the time the error history is kept.
+- `activate` expects every sign of life afresh, so switching the monitor on after a pause reports nothing that happened
+  while it was off.
+- The front page asks the database no more often: the late signs of life come with the figures it read already.
+- Adds cronexpr, the crate and version the framework's scheduler already finds a task's next run with.
+
+### Semver
+
+A minor release: new public items, a new migration, and new variants of the `#[non_exhaustive]` `MonitorText`. Every
+function and its signature stay.
+
 ## 0.4.0 – 2026-12-09
 
 The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.

@@ -76,6 +76,7 @@ export const links = {
     routes: '/admin/monitor/routes',
     queries: '/admin/monitor/queries',
     jobs: '/admin/monitor/jobs',
+    heartbeats: '/admin/monitor/heartbeats',
 };
 
 export const timing = {
