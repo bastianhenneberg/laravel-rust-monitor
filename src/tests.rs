@@ -2111,6 +2111,69 @@ async fn a_check_that_read_a_task_as_late_doesnt_mark_it_once_it_came(app: Appli
     assert_eq!(heartbeat("hourly-report").await.missed_at, None);
 }
 
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Log {
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_writer(self.clone())
+                .with_ansi(false)
+                .finish(),
+        )
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
+    type Writer = Self;
+
+    fn make_writer(&'a self) -> Self {
+        self.clone()
+    }
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_write_that_cant_look_whether_a_sign_of_life_came_back_logs_it_and_keeps_what_it_wrote(app: Application) {
+    // MySQL commits the test's own transaction on a schema change; PostgreSQL and SQLite show it.
+    if db::transaction(async |tx| Ok(tx.driver())).await.unwrap() == db::Driver::MySql {
+        return;
+    }
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    all_but_seen_at("hourly-report", at("2026-12-10T11:06:00Z")).await;
+    app.travel_to(at("2026-12-10T11:06:00Z"));
+    let monitor = app.resolve::<Monitor>().await;
+    crate::heartbeat::check(&monitor).await.unwrap();
+    db::query!("drop table monitor_heartbeats").statement().await.unwrap();
+    let log = Log::default();
+    let capturing = log.capture();
+
+    let written = crate::writer::write(&monitor).await;
+
+    drop(capturing);
+    written.unwrap();
+    assert_eq!(open_lapses().await, ["hourly-report"]);
+    assert!(log.text().contains("The monitor couldn't write what it counted."));
+}
+
 #[laravel::test(app = create_watching)]
 async fn a_report_written_after_its_task_came_back_is_resolved_so_the_next_outage_is_mailed(app: Application) {
     let mails = mail::fake();

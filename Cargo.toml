@@ -73,6 +73,8 @@ typescript = ["dep:ts-rs"]
 mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]
 
 [dev-dependencies]
+# Reads what the monitor logs where it mustn't fail. MIT, the framework's own logging, so no new crate.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # The tokens the MCP tests sign in with, as an application issues them.
 laravel-rust-api-tokens = "0.5"
 laravel-rust = { version = "0.3.0", default-features = false, features = [

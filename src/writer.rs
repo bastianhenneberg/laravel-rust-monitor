@@ -52,7 +52,9 @@ pub(crate) async fn write(monitor: &Monitor) -> laravel::Result<Window> {
     })
     .await?;
     monitor.recorder.forget(&window, laravel::now().timestamp());
-    heartbeat::settle_returned(&window.issues).await?;
+    // Written is written: what fails after the commit is logged, so that the caller, such as the scheduler's return,
+    // goes on.
+    logged(heartbeat::settle_returned(&window.issues).await);
     if window.overflow > 0 {
         tracing::warn!(
             dropped = window.overflow,
