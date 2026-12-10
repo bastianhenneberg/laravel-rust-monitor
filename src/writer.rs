@@ -19,7 +19,8 @@ pub(crate) async fn tick<U: MonitorViewer>() -> laravel::Result<()> {
     switch::follow_switch().await?;
     let monitor = laravel::resolve::<Monitor>().await?;
     if monitor.recorder.is_on() {
-        heartbeat::check(&monitor).await?;
+        // A failing check, such as before `laravel migrate` created its table, mustn't keep the errors from being written.
+        logged(heartbeat::check(&monitor).await);
     }
     flush::<U>().await
 }

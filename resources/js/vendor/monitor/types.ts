@@ -68,8 +68,13 @@ export interface MonitorHeartbeat {
     last_ran_at: string | null;
     due_at: string | null;
     late_since: string | null;
-    /** Forgotten with `DELETE`. */
-    forget: string;
+    /** While it flaps: until when its outages go without a mail. */
+    mails_paused_until: string | null;
+    /** Two scheduled tasks seem to share its name, so that one's run hides the other's missing one. */
+    shares_name: boolean;
+    forgettable: boolean;
+    /** Forgotten with `DELETE`; none for the scheduler and the watched queues, which come again within a minute. */
+    forget: string | null;
 }
 
 /** What a report covers unless asked. */

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use laravel::auth::Authenticatable;
@@ -1255,6 +1255,16 @@ async fn lapses() -> Vec<(String, String, i64)> {
         .unwrap()
 }
 
+/// The origins of the error groups of signs of life that didn't come and aren't resolved.
+async fn open_lapses() -> Vec<String> {
+    db::table("monitor_issues")
+        .filter(col("exception_type").like("monitor::%") & col("resolved_at").is_null())
+        .order_by(col("origin"))
+        .pluck("origin")
+        .await
+        .unwrap()
+}
+
 /// As if the scheduler had run every minute until `seen`, and started every task but `missing`.
 async fn all_but_seen_at(missing: &str, seen: Timestamp) {
     db::table("monitor_heartbeats")
@@ -1372,7 +1382,7 @@ async fn a_stopped_scheduler_is_reported_once_without_the_tasks_it_didnt_start(a
 
 #[laravel::test(app = create_watching)]
 async fn a_scheduler_that_comes_back_reports_that_it_stopped_when_nobody_checked(app: Application) {
-    let _mails = mail::fake();
+    let mails = mail::fake();
     crate::activate().await.unwrap();
     app.travel_to(at("2026-12-10T10:00:00Z"));
     app.command("schedule:run").await;
@@ -1390,6 +1400,11 @@ async fn a_scheduler_that_comes_back_reports_that_it_stopped_when_nobody_checked
         heartbeat("hourly-report").await.due_at,
         Some(at("2026-12-10T13:05:00Z"))
     );
+    // Back already, so its report is settled, and mailed all the same.
+    assert_eq!(open_lapses().await, Vec::<String>::new());
+    mails.assert_sent_where::<IssueMail>(|mail| {
+        mail.has_to("anna@example.com") && mail.subject() == "Der Scheduler läuft nicht"
+    });
 }
 
 #[laravel::test(app = create_watching)]
@@ -1536,6 +1551,14 @@ async fn a_task_taken_out_of_the_schedule_is_reported_once_and_stays_quiet_once_
     let names: Vec<String> = db::table("monitor_heartbeats").pluck("name").await.unwrap();
     assert!(!names.contains(&"hourly-report".to_owned()), "{names:?}");
     assert_eq!(lapses().await.len(), 1);
+    // Forgetting it settles its report, by whoever forgot it.
+    let resolved_by: Option<i64> = db::table("monitor_issues")
+        .filter(col("origin").eq("hourly-report"))
+        .value("resolved_by")
+        .await
+        .unwrap()
+        .flatten();
+    assert_eq!(resolved_by, Some(admin.auth_id()));
 }
 
 #[laravel::test]
@@ -1580,6 +1603,8 @@ async fn a_worker_answers_the_job_the_monitor_sends_its_queue() {
         let default = heartbeat("default").await;
         assert_eq!(default.last_seen_at, Some(at("2026-12-10T10:06:00Z")));
         assert_eq!((default.sent_at, default.due_at, default.missed_at), (None, None, None));
+        // Both queues answered, and so their reports are settled.
+        assert_eq!(open_lapses().await, Vec::<String>::new());
         // The monitor's own job isn't one of the application's.
         let window = recorded(&app).await;
         assert!(
@@ -1674,4 +1699,414 @@ async fn pruning_forgets_tasks_the_schedule_no_longer_has(app: Application) {
 
     let names: Vec<String> = db::table("monitor_heartbeats").pluck("name").await.unwrap();
     assert_eq!(names, ["kept"]);
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_sign_of_life_that_came_back_is_settled_and_mailed_again_when_it_stops_again(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    let stopped = || {
+        mails
+            .sent::<IssueMail>()
+            .iter()
+            .filter(|mail| mail.has_to("anna@example.com") && mail.subject() == "Der Scheduler läuft nicht")
+            .count()
+    };
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    app.travel_to(at("2026-12-10T11:30:00Z"));
+    app.tick("monitor").await.unwrap();
+    assert_eq!(stopped(), 1);
+
+    app.travel(1.minute());
+    app.command("schedule:run").await;
+    let settled: Vec<(Option<Timestamp>, Option<i64>)> = db::table("monitor_issues")
+        .select(["resolved_at", "resolved_by"])
+        .filter(col("exception_type").eq("monitor::SchedulerStopped"))
+        .get()
+        .await
+        .unwrap();
+    assert_eq!(settled, [(Some(at("2026-12-10T11:31:00Z")), None)]);
+
+    app.travel_to(at("2026-12-11T12:00:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(stopped(), 2);
+    assert_eq!(
+        lapses().await,
+        [("monitor::SchedulerStopped".to_owned(), "schedule:run".to_owned(), 2)]
+    );
+    assert_eq!(open_lapses().await, ["schedule:run"]);
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_missed_sign_of_life_is_mailed_at_once_past_the_hours_limit_on_errors(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    // Seven errors: five mails, two held for the mail after the hour.
+    app.travel_to(at("2026-12-10T10:05:58Z"));
+    for page in BROKEN_PAGES {
+        app.get(page).await.assert_server_error();
+    }
+    app.tick("monitor").await.unwrap();
+
+    app.travel_to(at("2026-12-10T10:06:01Z"));
+    app.tick("monitor").await.unwrap();
+
+    mails.assert_sent_where::<IssueMail>(|mail| {
+        mail.has_to("anna@example.com") && mail.subject() == "Der Scheduler läuft nicht"
+    });
+    assert!(
+        mails
+            .queued::<IssueMail>()
+            .iter()
+            .all(|mail| !mail.subject().contains("Scheduler"))
+    );
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_failing_check_keeps_the_errors_written(app: Application) {
+    // MySQL commits the test's own transaction on a schema change; PostgreSQL and SQLite show it.
+    if db::transaction(async |tx| Ok(tx.driver())).await.unwrap() == db::Driver::MySql {
+        return;
+    }
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    // As before `laravel migrate` created the table, with the package already updated.
+    db::query!("drop table monitor_heartbeats").statement().await.unwrap();
+    app.get("/broken-1").await.assert_server_error();
+
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(db::table("monitor_issues").count().await.unwrap(), 1);
+}
+
+/// A mail server that turns away mail to Anna while `REFUSING`, and keeps how often she was tried and who got what.
+struct FlakyMailServer;
+
+static REFUSING: AtomicBool = AtomicBool::new(true);
+static TRIED_ANNA: AtomicUsize = AtomicUsize::new(0);
+static DELIVERED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+impl laravel::mail::Transport for FlakyMailServer {
+    fn send(
+        &self,
+        email: &laravel::mail::Email,
+    ) -> impl Future<Output = laravel::Result<laravel::mail::SentMessage>> + Send {
+        let to = email.to()[0].email().to_owned();
+        if to == "anna@example.com" {
+            TRIED_ANNA.fetch_add(1, Ordering::Relaxed);
+        }
+        std::future::ready(if to == "anna@example.com" && REFUSING.load(Ordering::Relaxed) {
+            Err(std::io::Error::other("the mail server is down").into())
+        } else {
+            DELIVERED.lock().unwrap().push(to);
+            Ok(laravel::mail::SentMessage::new("flaky"))
+        })
+    }
+}
+
+/// A mail server that never takes mail to Anna, such as for a colleague who left, and keeps how often she was tried.
+struct RefusingMailServer;
+
+static TRIED_GONE_ANNA: AtomicUsize = AtomicUsize::new(0);
+static DELIVERED_PAST_HER: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+impl laravel::mail::Transport for RefusingMailServer {
+    fn send(
+        &self,
+        email: &laravel::mail::Email,
+    ) -> impl Future<Output = laravel::Result<laravel::mail::SentMessage>> + Send {
+        let to = email.to()[0].email().to_owned();
+        std::future::ready(if to == "anna@example.com" {
+            TRIED_GONE_ANNA.fetch_add(1, Ordering::Relaxed);
+            Err(std::io::Error::other("550 mailbox unavailable").into())
+        } else {
+            DELIVERED_PAST_HER.lock().unwrap().push(to);
+            Ok(laravel::mail::SentMessage::new("refusing"))
+        })
+    }
+}
+
+fn mailing_through(mailer: &'static str) -> ApplicationBuilder {
+    configure_with(|monitor| monitor.late_after(5.minutes()))
+        .with_config(move |config, _| {
+            config.mail.default = mailer.to_owned();
+            config
+                .mail
+                .add_mailer(mailer, laravel::config::mail::MailerConfig::custom(mailer));
+        })
+        .with_services(|app| {
+            app.mail().extend("flaky", async |_, _| Ok(FlakyMailServer));
+            app.mail().extend("refusing", async |_, _| Ok(RefusingMailServer));
+        })
+}
+
+fn create_mailing_through_a_flaky_server() -> Application {
+    mailing_through("flaky").create()
+}
+
+fn create_mailing_through_a_refusing_server() -> Application {
+    mailing_through("refusing").create()
+}
+
+async fn unreached() -> Vec<String> {
+    db::table("monitor_lapse_mails").pluck("address").await.unwrap()
+}
+
+#[laravel::test(app = create_mailing_through_a_flaky_server)]
+async fn a_missed_sign_of_life_whose_mail_didnt_reach_someone_is_tried_again_for_them_alone(app: Application) {
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    app.travel_to(at("2026-12-10T10:06:00Z"));
+    app.tick("monitor").await.unwrap();
+    assert_eq!(*DELIVERED.lock().unwrap(), ["ben@example.com"]);
+    assert_eq!(unreached().await, ["anna@example.com"]);
+
+    // A minute later, three processes look at once: one of them tries Anna once more.
+    app.travel(1.minute());
+    let (first, second, third) = (second_process(), second_process(), second_process());
+    let nothing = HashMap::new();
+    let looked = tokio::join!(
+        crate::alert::announce::<Admin>(&first, &nothing),
+        crate::alert::announce::<Admin>(&second, &nothing),
+        crate::alert::announce::<Admin>(&third, &nothing),
+    );
+    for result in [looked.0, looked.1, looked.2] {
+        result.unwrap();
+    }
+    assert_eq!(TRIED_ANNA.load(Ordering::Relaxed), 2);
+
+    // The next try waits five minutes.
+    for _ in 0..4 {
+        app.travel(1.minute());
+        app.tick("monitor").await.unwrap();
+    }
+    assert_eq!(TRIED_ANNA.load(Ordering::Relaxed), 2);
+    REFUSING.store(false, Ordering::Relaxed);
+    app.travel(1.minute());
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(*DELIVERED.lock().unwrap(), ["ben@example.com", "anna@example.com"]);
+    assert_eq!(unreached().await, Vec::<String>::new());
+}
+
+#[laravel::test(app = create_mailing_through_a_refusing_server)]
+async fn a_recipient_that_is_never_reached_is_given_up_after_four_more_tries(app: Application) {
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    app.travel_to(at("2026-12-10T10:06:00Z"));
+    for _ in 0..120 {
+        app.tick("monitor").await.unwrap();
+        app.travel(1.minute());
+    }
+
+    // After 1, 5, 15 and 60 minutes, then never again; Ben got it once.
+    assert_eq!(TRIED_GONE_ANNA.load(Ordering::Relaxed), 5);
+    assert_eq!(*DELIVERED_PAST_HER.lock().unwrap(), ["ben@example.com"]);
+    assert_eq!(unreached().await, Vec::<String>::new());
+}
+
+#[laravel::test(app = create_queueing)]
+async fn a_stalled_queue_gets_one_more_job_an_hour_not_one_each_grace_period(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    db::table("monitor_heartbeats")
+        .insert(db::values! {
+            kind: "queue",
+            fingerprint: crate::recorder::Fingerprint::of(&["queue", "default"]).to_hex(),
+            name: "default",
+            sent_at: at("2026-12-10T09:58:00Z"),
+            due_at: at("2026-12-10T10:03:00Z"),
+            missed_at: at("2026-12-10T10:04:00Z"),
+        })
+        .await
+        .unwrap();
+
+    app.travel_to(at("2026-12-10T10:10:00Z"));
+    crate::heartbeat::beat().await.unwrap();
+    assert_eq!(db::table("jobs").count().await.unwrap(), 0);
+
+    app.travel_to(at("2026-12-10T10:58:00Z"));
+    crate::heartbeat::beat().await.unwrap();
+    assert_eq!(db::table("jobs").count().await.unwrap(), 1);
+}
+
+/// Each hour and each of the first fifteen days of the month, written out: longer than a short column holds.
+const MANY_HOURS: &str =
+    "0 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 * *";
+
+#[laravel::test]
+async fn a_task_with_a_long_cron_expression_is_watched() {
+    let app = configure_with(|monitor| monitor.late_after(5.minutes()))
+        .with_schedule(|schedule, _| {
+            schedule.call(async || {}).cron(MANY_HOURS).name("many-hours");
+        })
+        .create();
+    app.scope(async || {
+        let _mails = mail::fake();
+        crate::activate().await.unwrap();
+        app.travel_to(at("2026-12-10T10:00:00Z"));
+
+        app.command("schedule:run").await;
+
+        let task = heartbeat("many-hours").await;
+        assert_eq!(task.expression.as_deref(), Some(MANY_HOURS));
+        assert_eq!(task.due_at, Some(at("2026-12-10T11:05:00Z")));
+    })
+    .await;
+}
+
+/// A deploy that gives a task a new frequency changes the task, it doesn't take one out and add another.
+#[laravel::test(app = create_watching)]
+async fn a_task_given_a_new_frequency_keeps_its_row_and_reports_nothing(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    db::table("monitor_heartbeats")
+        .insert(db::values! {
+            kind: "task",
+            fingerprint: crate::recorder::Fingerprint::of(&["task", "hourly-report"]).to_hex(),
+            name: "hourly-report",
+            expression: "*/5 * * * *",
+            // Its frequency changed this morning already: a second change is no second task.
+            previous_expression: "*/10 * * * *",
+            expression_changed_at: at("2026-12-10T08:00:00Z"),
+            last_seen_at: at("2026-12-10T09:55:00Z"),
+            due_at: at("2026-12-10T10:05:00Z"),
+        })
+        .await
+        .unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+
+    all_but_seen_at("hourly-report", at("2026-12-10T10:20:00Z")).await;
+    app.travel_to(at("2026-12-10T10:20:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    let rows: Vec<(String, Option<String>)> = db::table("monitor_heartbeats")
+        .select(["name", "expression"])
+        .filter(col("name").eq("hourly-report"))
+        .get()
+        .await
+        .unwrap();
+    assert_eq!(rows, [("hourly-report".to_owned(), Some("0 * * * *".to_owned()))]);
+    assert_eq!(lapses().await, []);
+    assert!(!heartbeat_named("hourly-report").await.shares_name);
+}
+
+async fn heartbeat_named(name: &str) -> crate::heartbeat::Heartbeat {
+    crate::heartbeat::all()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|heartbeat| heartbeat.name == name)
+        .unwrap_or_else(|| panic!("no sign of life of {name}"))
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_sign_of_life_that_flaps_is_mailed_three_times_an_hour_the_third_saying_until_when(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    let to_ben = || {
+        mails
+            .sent::<IssueMail>()
+            .into_iter()
+            .filter(|mail| mail.has_to("ben@example.com"))
+            .map(|mail| mail.text().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+    // The scheduler runs, then stands for seven minutes, eight times over.
+    let mut now = at("2026-12-10T10:00:00Z");
+    for _ in 0..8 {
+        app.travel_to(now);
+        app.command("schedule:run").await;
+        now = now.checked_add(7.minutes()).unwrap();
+        app.travel_to(now);
+        app.tick("monitor").await.unwrap();
+        now = now.checked_add(1.minute()).unwrap();
+    }
+
+    let mailed = to_ben();
+    assert_eq!(mailed.len(), 3);
+    let until = "until 2026-12-10 11:07 UTC, its outages go without a mail";
+    assert!(!mailed[1].contains(until) && mailed[2].contains(until), "{mailed:?}");
+    assert_eq!(
+        heartbeat_named("schedule:run").await.mails_paused_until,
+        Some(at("2026-12-10T11:07:00Z"))
+    );
+
+    // From then on, its outages are mailed again.
+    app.travel_to(at("2026-12-10T11:08:00Z"));
+    app.command("schedule:run").await;
+    app.travel_to(at("2026-12-10T11:15:00Z"));
+    app.tick("monitor").await.unwrap();
+    assert_eq!(to_ben().len(), 4);
+    assert_eq!(heartbeat_named("schedule:run").await.mails_paused_until, None);
+}
+
+#[laravel::test]
+async fn two_tasks_of_one_name_are_warned_about_once() {
+    let app = configure_with(|monitor| monitor.late_after(5.minutes()))
+        .with_schedule(|schedule, _| {
+            schedule.call(async || {}).cron("0 1 * * *").name("reports-send");
+            schedule.call(async || {}).cron("0 13 * * *").name("reports-send");
+        })
+        .create();
+    app.scope(async || {
+        let _mails = mail::fake();
+        crate::activate().await.unwrap();
+        let shared_at = async || heartbeat("reports-send").await.shared_name_at;
+        app.travel_to(at("2026-12-10T01:00:00Z"));
+        app.command("schedule:run").await;
+        app.travel_to(at("2026-12-10T13:00:00Z"));
+        app.command("schedule:run").await;
+        // One change is a new frequency.
+        assert_eq!(shared_at().await, None);
+        assert!(!heartbeat_named("reports-send").await.shares_name);
+
+        // Back to the one before within a day: two tasks.
+        app.travel_to(at("2026-12-11T01:00:00Z"));
+        app.command("schedule:run").await;
+        assert_eq!(shared_at().await, Some(at("2026-12-11T01:00:00Z")));
+        app.travel_to(at("2026-12-11T13:00:00Z"));
+        app.command("schedule:run").await;
+        assert_eq!(shared_at().await, Some(at("2026-12-11T01:00:00Z")));
+        assert!(heartbeat_named("reports-send").await.shares_name);
+
+        // Once they have names of their own, the warning goes after a day.
+        db::table("monitor_heartbeats")
+            .filter(col("name").eq("reports-send"))
+            .update(db::values! { expression_changed_at: at("2026-12-10T13:00:00Z") })
+            .await
+            .unwrap();
+        assert!(!heartbeat_named("reports-send").await.shares_name);
+    })
+    .await;
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_check_that_read_a_task_as_late_doesnt_mark_it_once_it_came(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    all_but_seen_at("hourly-report", at("2026-12-10T11:59:00Z")).await;
+    app.travel_to(at("2026-12-10T12:00:00Z"));
+    // What a check read just before the task started: late since 11:05, not yet marked.
+    let read = heartbeat("hourly-report").await;
+    assert!(read.missed_at.is_none() && read.due_at < Some(at("2026-12-10T12:00:00Z")));
+
+    app.command("schedule:run").await;
+    let marked = crate::heartbeat::mark_missed(read.id, at("2026-12-10T12:00:00Z"))
+        .await
+        .unwrap();
+
+    assert!(!marked);
+    assert_eq!(heartbeat("hourly-report").await.missed_at, None);
 }

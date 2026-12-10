@@ -43,6 +43,9 @@ async fn the_front_page_shows_the_figures_and_links_its_parts(app: Application) 
 #[laravel::test(app = common::create)]
 async fn the_signs_of_life_show_with_where_each_is_forgotten(app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;
+    heartbeat("scheduler", "schedule:run", 3).await?;
+    heartbeat("queue", "default", 3).await?;
+    let unwatched = heartbeat("queue", "imports", 3).await?;
     let id = heartbeat("task", "reports:send", -3).await?;
 
     app.get("/admin/monitor/heartbeats")
@@ -50,12 +53,21 @@ async fn the_signs_of_life_show_with_where_each_is_forgotten(app: Application) -
         .await
         .assert_inertia()
         .component("vendor/monitor/Heartbeats")
-        .has_count("heartbeats", 1)
-        .equals("heartbeats.0.name", "reports:send")
-        .equals("heartbeats.0.kind", "task")
-        .satisfies("heartbeats.0.late_since", |late: String| !late.is_empty())
-        .satisfies("heartbeats.0.forget", move |link: String| {
+        .has_count("heartbeats", 4)
+        .equals("heartbeats.3.name", "reports:send")
+        .equals("heartbeats.3.kind", "task")
+        .satisfies("heartbeats.3.late_since", |late: String| !late.is_empty())
+        .satisfies("heartbeats.3.forget", move |link: String| {
             link.ends_with(&format!("/admin/monitor/heartbeats/{id}"))
+        })
+        // The scheduler and a watched queue come again within a minute: forgetting them would stop nothing.
+        .equals("heartbeats.0.forget", json!(null))
+        .equals("heartbeats.0.forgettable", false)
+        .equals("heartbeats.1.name", "default")
+        .equals("heartbeats.1.forget", json!(null))
+        .equals("heartbeats.2.name", "imports")
+        .satisfies("heartbeats.2.forget", move |link: String| {
+            link.ends_with(&format!("/admin/monitor/heartbeats/{unwatched}"))
         });
 
     Ok(())

@@ -35,6 +35,11 @@ pub enum MonitorText {
         /// The task.
         origin: String,
     },
+    /// The line in the last mail within the hour on a sign of life that flaps: its outages go without a mail until then.
+    Flapping {
+        /// When its outages are mailed again, in UTC.
+        until: String,
+    },
     /// Why the mail after the hour lists no errors.
     Explained,
     /// The label of the error's type.
@@ -64,7 +69,7 @@ pub enum MonitorText {
     /// What the MCP tool `monitor_heartbeats` does.
     HeartbeatsTool,
     /// What the MCP tool `monitor_heartbeat_forget` does.
-    ForgetHeartbeatTool,
+    HeartbeatForgetTool,
 }
 
 impl MonitorText {
@@ -76,6 +81,7 @@ impl MonitorText {
         "monitor.mail.scheduler_stopped",
         "monitor.mail.queue_stalled",
         "monitor.mail.task_missed",
+        "monitor.mail.flapping",
         "monitor.mail.explained",
         "monitor.mail.error",
         "monitor.mail.place",
@@ -90,7 +96,7 @@ impl MonitorText {
         "monitor.mcp.queries",
         "monitor.mcp.jobs",
         "monitor.mcp.heartbeats",
-        "monitor.mcp.forget_heartbeat",
+        "monitor.mcp.heartbeat_forget",
     ];
 
     /// The key to translate it under, such as `monitor.mail.new_issue`.
@@ -103,6 +109,7 @@ impl MonitorText {
             MonitorText::SchedulerStopped => "monitor.mail.scheduler_stopped",
             MonitorText::QueueStalled { .. } => "monitor.mail.queue_stalled",
             MonitorText::TaskMissed { .. } => "monitor.mail.task_missed",
+            MonitorText::Flapping { .. } => "monitor.mail.flapping",
             MonitorText::Explained => "monitor.mail.explained",
             MonitorText::Error => "monitor.mail.error",
             MonitorText::Place => "monitor.mail.place",
@@ -117,7 +124,7 @@ impl MonitorText {
             MonitorText::QueriesTool => "monitor.mcp.queries",
             MonitorText::JobsTool => "monitor.mcp.jobs",
             MonitorText::HeartbeatsTool => "monitor.mcp.heartbeats",
-            MonitorText::ForgetHeartbeatTool => "monitor.mcp.forget_heartbeat",
+            MonitorText::HeartbeatForgetTool => "monitor.mcp.heartbeat_forget",
         }
     }
 
@@ -139,6 +146,7 @@ impl MonitorText {
             | MonitorText::QueueStalled { origin }
             | MonitorText::TaskMissed { origin } => vec![("origin", origin.clone())],
             MonitorText::MoreIssues { count } => vec![("count", count.to_string())],
+            MonitorText::Flapping { until } => vec![("until", until.clone())],
             _ => Vec::new(),
         }
     }
@@ -154,6 +162,9 @@ impl MonitorText {
             MonitorText::SchedulerStopped => "The scheduler isn't running".to_owned(),
             MonitorText::QueueStalled { origin } => format!("No worker takes the jobs of the queue {origin}"),
             MonitorText::TaskMissed { origin } => format!("The scheduled task {origin} didn't run"),
+            MonitorText::Flapping { until } => {
+                format!("It keeps failing and coming back: until {until}, its outages go without a mail.")
+            }
             MonitorText::Explained => {
                 "More new errors came up in the last hour than the monitor mails about one by one.".to_owned()
             }
@@ -190,7 +201,7 @@ impl MonitorText {
             MonitorText::HeartbeatsTool => "The signs of life of the scheduler, the watched queues and each scheduled \
                 task: when each came last, by when the next must come, and since when it is late."
                 .to_owned(),
-            MonitorText::ForgetHeartbeatTool => "Stops watching a sign of life, such as of a task the schedule no \
+            MonitorText::HeartbeatForgetTool => "Stops watching a sign of life, such as of a task the schedule no \
                 longer has. It is watched again once it comes again."
                 .to_owned(),
         }
@@ -210,6 +221,7 @@ mod tests {
             MonitorText::SchedulerStopped,
             MonitorText::QueueStalled { origin: String::new() },
             MonitorText::TaskMissed { origin: String::new() },
+            MonitorText::Flapping { until: String::new() },
             MonitorText::Explained,
             MonitorText::Error,
             MonitorText::Place,
@@ -224,7 +236,7 @@ mod tests {
             MonitorText::QueriesTool,
             MonitorText::JobsTool,
             MonitorText::HeartbeatsTool,
-            MonitorText::ForgetHeartbeatTool,
+            MonitorText::HeartbeatForgetTool,
         ];
 
         let keys: Vec<&str> = texts.iter().map(MonitorText::key).collect();

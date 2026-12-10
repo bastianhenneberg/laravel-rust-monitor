@@ -1,5 +1,7 @@
-//! The mail on a new error, or on a sign of life that didn't come: sent from the tick after writing, never from a request, once per group however many
-//! processes saw it, at most five an hour, and what goes over that as one mail after the hour.
+//! The mail on a new error, or on a sign of life that didn't come: sent from the tick after writing, never from a
+//! request, once per group however many processes saw it. Errors get at most five mails an hour, and what goes over
+//! that one mail after the hour. A sign of life that didn't come is mailed straight away, past that limit, and tried
+//! again for a recipient it didn't reach.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -9,10 +11,10 @@ use laravel::db::{self, FromRow, col, values};
 use laravel::mail::{self, Mailable, Message};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
-use laravel::time::Timestamp;
+use laravel::time::{SignedDuration, Timestamp};
 
 use crate::Monitor;
-use crate::heartbeat::Lapse;
+use crate::heartbeat::{self, Lapse, LapseMail};
 use crate::http;
 use crate::recorder::{Fingerprint, Occurrences};
 use crate::text::MonitorText;
@@ -22,6 +24,25 @@ use crate::viewer::MonitorViewer;
 const MAILS_AN_HOUR: u32 = 5;
 /// How many hours the count of held groups stays in the cache, for a process to send it.
 const HELD_FOR: i64 = 3;
+/// For how long a report of a missed sign of life that nobody announced yet is looked at again, once a minute.
+const LAPSE_RETRIED_FOR: SignedDuration = SignedDuration::from_hours(1);
+/// How long after a mail on a missed sign of life failed it is tried again for the recipient it didn't reach, each time
+/// a little longer. After the last try it is given up, and logged.
+const LAPSE_RETRIES: [SignedDuration; 4] = [
+    SignedDuration::from_mins(1),
+    SignedDuration::from_mins(5),
+    SignedDuration::from_mins(15),
+    SignedDuration::from_hours(1),
+];
+/// The columns of a [`Due`].
+const DUE: [&str; 6] = [
+    "id",
+    "exception_type",
+    "code_location",
+    "method",
+    "origin",
+    "returned_at",
+];
 
 /// A group to announce, as stored.
 #[derive(Debug, FromRow)]
@@ -68,27 +89,33 @@ pub(crate) async fn announce<U: MonitorViewer>(
     written: &HashMap<Fingerprint, Occurrences>,
 ) -> laravel::Result<()> {
     if monitor.recorder.settings().mail {
-        announce_groups::<U>(written).await?;
+        let retry = monitor.pace.first_retry_at(laravel::now().timestamp());
+        announce_groups::<U>(written, retry).await?;
+        if retry {
+            retry_lapse_mails::<U>().await?;
+        }
         send_digest::<U>(monitor).await?;
     }
     Ok(())
 }
 
-async fn announce_groups<U: MonitorViewer>(written: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
-    if written.is_empty() {
+async fn announce_groups<U: MonitorViewer>(
+    written: &HashMap<Fingerprint, Occurrences>,
+    retry: bool,
+) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    if written.is_empty() && !retry {
         return Ok(());
     }
     let fingerprints: Vec<String> = written.keys().map(|fingerprint| fingerprint.to_hex()).collect();
+    let mut wanted = col("fingerprint").is_in(fingerprints);
+    if retry {
+        wanted |= col("exception_type").is_in(Lapse::exception_types())
+            & col("last_seen_at").gt(now.checked_sub(LAPSE_RETRIED_FOR)?);
+    }
     let due: Vec<Due> = db::table("monitor_issues")
-        .select([
-            "id",
-            "exception_type",
-            "code_location",
-            "method",
-            "origin",
-            "returned_at",
-        ])
-        .filter(col("fingerprint").is_in(fingerprints) & col("notified_at").is_null())
+        .select(DUE)
+        .filter(wanted & col("notified_at").is_null())
         .get()
         .await?;
     if due.is_empty() {
@@ -103,6 +130,10 @@ async fn announce_groups<U: MonitorViewer>(written: &HashMap<Fingerprint, Occurr
         if !claim(issue.id).await? {
             continue;
         }
+        if let Some(lapse) = Lapse::from_exception_type(&issue.exception_type) {
+            mail_lapse(&recipients, &issue, lapse).await?;
+            continue;
+        }
         if rate_limit::attempt("monitor:mail", Limit::per_hour(MAILS_AN_HOUR))
             .await?
             .is_err()
@@ -110,23 +141,124 @@ async fn announce_groups<U: MonitorViewer>(written: &HashMap<Fingerprint, Occurr
             hold_for_digest().await?;
             continue;
         }
-        // A sign of life that didn't come may be the queue's own worker: its mail goes out from here, not through it.
-        let lapse = Lapse::from_exception_type(&issue.exception_type).is_some();
         for recipient in &recipients {
             let mail = recipient.with_locale(async { issue_mail(recipient, &issue) }).await;
-            let to = mail::to(recipient.mail_address());
-            if lapse {
-                to.send(mail).await?;
-            } else {
-                to.queue(mail).await?;
+            mail::to(recipient.mail_address()).queue(mail).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Mails a sign of life that didn't come from here, not through a queue: the queue may be the one that stalled. It
+/// comes once an outage, so it goes past the hour's limit on errors, but one that flaps gets no more than a few an
+/// hour. A recipient it doesn't reach gets it in a later try of its own.
+async fn mail_lapse<U: MonitorViewer>(recipients: &[U], issue: &Due, lapse: Lapse) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    let paused_until = match heartbeat::lapse_mail(lapse, &issue.origin, now).await? {
+        LapseMail::Paused => return Ok(()),
+        LapseMail::Send => None,
+        LapseMail::Last { paused_until } => Some(paused_until),
+    };
+    for recipient in recipients {
+        let mail = recipient
+            .with_locale(async { lapse_mail(recipient, issue, lapse, paused_until) })
+            .await;
+        if let Err(error) = mail::to(recipient.mail_address()).send(mail).await {
+            tracing::warn!(%error, "The monitor couldn't mail that a sign of life didn't come. It tries again.");
+            db::table("monitor_lapse_mails")
+                .insert_or_ignore(values! {
+                    issue_id: issue.id,
+                    address: recipient.mail_address().email(),
+                    retries: 0,
+                    retry_at: now.checked_add(LAPSE_RETRIES[0])?,
+                })
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// A recipient a mail on a missed sign of life didn't reach.
+#[derive(Debug, FromRow)]
+struct Unreached {
+    id: i64,
+    issue_id: i64,
+    address: String,
+    retries: i32,
+}
+
+/// Tries the mails on missed signs of life again for the recipients they didn't reach, each that is due once: by the
+/// process whose update counts the try.
+async fn retry_lapse_mails<U: MonitorViewer>() -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    let unreached: Vec<Unreached> = db::table("monitor_lapse_mails")
+        .select(["id", "issue_id", "address", "retries"])
+        .filter(col("retry_at").le(now))
+        .get()
+        .await?;
+    if unreached.is_empty() {
+        return Ok(());
+    }
+    let recipients = U::monitor_recipients().await?;
+    for unreached in unreached {
+        // None for the last try: its row is forgotten however it ends.
+        let next_wait = usize::try_from(unreached.retries)
+            .ok()
+            .and_then(|tried| LAPSE_RETRIES.get(tried + 1));
+        let ours = db::table("monitor_lapse_mails")
+            .filter(col("id").eq(unreached.id) & col("retries").eq(unreached.retries))
+            .update(values! {
+                retries: unreached.retries + 1,
+                retry_at: now.checked_add(next_wait.copied().unwrap_or(LAPSE_RETRIES[LAPSE_RETRIES.len() - 1]))?,
+            })
+            .await?
+            == 1;
+        if !ours {
+            continue;
+        }
+        let issue: Option<Due> = db::table("monitor_issues")
+            .select(DUE)
+            .filter(col("id").eq(unreached.issue_id))
+            .first()
+            .await?;
+        let lapse = issue
+            .as_ref()
+            .and_then(|issue| Lapse::from_exception_type(&issue.exception_type));
+        let recipient = recipients
+            .iter()
+            .find(|recipient| recipient.mail_address().email() == unreached.address);
+        let (Some(issue), Some(lapse), Some(recipient)) = (issue, lapse, recipient) else {
+            reached(unreached.id).await?;
+            continue;
+        };
+        let mail = recipient
+            .with_locale(async { lapse_mail(recipient, &issue, lapse, None) })
+            .await;
+        match mail::to(recipient.mail_address()).send(mail).await {
+            Ok(_) => reached(unreached.id).await?,
+            Err(error) if next_wait.is_none() => {
+                tracing::warn!(%error, "The monitor couldn't mail that a sign of life didn't come, and gave up.");
+                reached(unreached.id).await?;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "The monitor couldn't mail that a sign of life didn't come. It tries again.");
             }
         }
     }
     Ok(())
 }
 
-/// Whether this process announces the group: the one whose update marks it wins, however many processes saw it. At
-/// most once: when sending or queueing the mail fails after, the group stays without one rather than getting two.
+/// Forgets a recipient a mail didn't reach: reached since, given up, or no longer one to mail.
+async fn reached(id: i64) -> laravel::Result<()> {
+    db::table("monitor_lapse_mails")
+        .filter(col("id").eq(id))
+        .delete()
+        .await?;
+    Ok(())
+}
+
+/// Whether this process announces the group: the one whose update marks it wins, however many processes saw it. An
+/// error at most once: when queueing its mail fails after, the group stays without one rather than getting two.
 pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
     let marked = db::table("monitor_issues")
         .filter(col("id").eq(issue) & col("notified_at").is_null())
@@ -137,9 +269,6 @@ pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
 
 fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due) -> IssueMail {
     let origin = issue.origin();
-    if let Some(lapse) = Lapse::from_exception_type(&issue.exception_type) {
-        return lapse_mail(recipient, issue, lapse, origin);
-    }
     let subject = recipient.translate(if issue.returned_at.is_some() {
         MonitorText::IssueBack { origin: origin.clone() }
     } else {
@@ -160,14 +289,25 @@ fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due) -> IssueMail {
     IssueMail { subject, body }
 }
 
-/// The mail on a sign of life that didn't come: what is late, and where to see the signs of life.
-fn lapse_mail<U: MonitorViewer>(recipient: &U, issue: &Due, lapse: Lapse, origin: String) -> IssueMail {
+/// The mail on a sign of life that didn't come: what is late, until when its outages go without a mail as it flaps,
+/// and where to see it.
+fn lapse_mail<U: MonitorViewer>(
+    recipient: &U,
+    issue: &Due,
+    lapse: Lapse,
+    paused_until: Option<Timestamp>,
+) -> IssueMail {
+    let origin = issue.origin();
     let subject = recipient.translate(match lapse {
         Lapse::SchedulerStopped => MonitorText::SchedulerStopped,
         Lapse::QueueStalled => MonitorText::QueueStalled { origin },
         Lapse::TaskMissed => MonitorText::TaskMissed { origin },
     });
     let mut body = format!("{subject}\n");
+    if let Some(until) = paused_until {
+        let until = until.strftime("%Y-%m-%d %H:%M UTC").to_string();
+        let _ = writeln!(body, "\n{}", recipient.translate(MonitorText::Flapping { until }));
+    }
     if let Ok(link) = route!(http::issue::<U>, issue.id) {
         let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
     }

@@ -209,4 +209,18 @@ due_at: string | null,
 /**
  * Since when it is late; none while it is on time.
  */
-late_since: string | null, };
+late_since: string | null, 
+/**
+ * Until when its outages are not mailed, as it flapped: it was mailed as often as an hour allows.
+ */
+mails_paused_until: string | null, 
+/**
+ * Whether two scheduled tasks seem to share its name: within a day the scheduler reported it with two expressions
+ * by turns. The monitor watches them as one, so that the run of one hides when the other's is missing.
+ */
+shares_name: boolean, 
+/**
+ * Whether forgetting it stops watching it: not the scheduler's or a watched queue's, which come again within a
+ * minute.
+ */
+forgettable: boolean, };

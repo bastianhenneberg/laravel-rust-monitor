@@ -122,7 +122,7 @@ impl Action {
             Action::Queries => MonitorText::QueriesTool,
             Action::Jobs => MonitorText::JobsTool,
             Action::Heartbeats => MonitorText::HeartbeatsTool,
-            Action::ForgetHeartbeat => MonitorText::ForgetHeartbeatTool,
+            Action::ForgetHeartbeat => MonitorText::HeartbeatForgetTool,
         }
     }
 

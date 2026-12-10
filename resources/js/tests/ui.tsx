@@ -34,7 +34,9 @@ function DataTable<T extends object>({
                 <thead>
                     <tr>
                         {columns.map((column) => (
-                            <th key={column.id}>{column.header}</th>
+                            <th key={column.id} data-show-from={column.showFrom}>
+                                {column.header}
+                            </th>
                         ))}
                     </tr>
                 </thead>

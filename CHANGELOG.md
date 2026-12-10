@@ -10,10 +10,11 @@ queue, and each scheduled task by its time.
 
 ### Upgrading
 
-1. Raise this dependency to `0.5` and run `laravel migrate`: it creates `monitor_heartbeats`.
+1. Raise this dependency to `0.5` and run `laravel migrate`: it creates `monitor_heartbeats`, `monitor_lapse_mails`
+   and an index on `monitor_issues`.
 2. With `ui`, run `laravel monitor:ui`: it writes the new page `Heartbeats.tsx` and the changed ones.
 3. Translate the new keys of `MonitorText::KEYS`: `monitor.mail.scheduler_stopped`, `monitor.mail.queue_stalled`,
-   `monitor.mail.task_missed`, `monitor.mcp.heartbeats` and `monitor.mcp.forget_heartbeat`.
+   `monitor.mail.task_missed`, `monitor.mail.flapping`, `monitor.mcp.heartbeats` and `monitor.mcp.heartbeat_forget`.
 4. Run the scheduler and a queue worker, as the package expects them now: a scheduler that doesn't run is reported
    five minutes after the first check. An application whose jobs run only on other queues watches them with
    `watch_queue`.
@@ -24,15 +25,24 @@ queue, and each scheduled task by its time.
   sends each watched queue a small job its worker answers. Each scheduled task is expected by the next time its cron
   expression names, which the scheduler reports with each start or skip, plus a grace period. What is late is reported
   once as an error group, `monitor::SchedulerStopped`, `monitor::QueueStalled` or `monitor::TaskMissed`, and mailed
-  as errors are, within their limits; the tick sends that mail at once rather than queueing it, as the queue may be the
-  one that stalled.
+  once an outage: at once from the tick rather than through the queue, which may be the one that stalled, past the
+  hour's limit on error mails. A recipient the mail server turns away is tried again on their own, after 1, 5, 15 and
+  60 minutes, then given up and logged. A sign of life that comes again resolves its group, so the next outage is
+  mailed again; one that flaps gets no more than three mails within the hour from the first, the third saying until
+  when its outages go without one, as `Heartbeat::mails_paused_until` does on the page.
+- A task is known by its name: a new frequency changes it without a report. A task taken out of the schedule, or
+  renamed, is reported once as not run, until someone stops watching it. Two tasks of one name share a row, so the
+  run of one hides the other's missing one: when a name goes back to its expression before within a day, the monitor
+  warns once in the log and on the page, as `Heartbeat::shares_name` says. Give such tasks names of their own.
 - `MonitorServiceProvider::late_after` sets the grace period, 5 minutes unless set; `watch_queue` watches a queue
   beside the default one.
 - The page `/monitor/heartbeats` with `DELETE /monitor/heartbeats/{heartbeat}` to stop watching one, such as a task
-  the schedule no longer has; the `heartbeat` module with `list` and `forget`; `events::HeartbeatForgotten`.
+  the schedule no longer has, which resolves its report; the page offers it where it stops something, as
+  `Heartbeat::forgettable` says. The `heartbeat` module with `list` and `forget`; `events::HeartbeatForgotten`.
 - The MCP tools `monitor_heartbeats` and `monitor_heartbeat_forget`.
 - `Overview::late_heartbeats` and `HealthSnapshot::heartbeats`.
-- `MonitorText::SchedulerStopped`, `QueueStalled`, `TaskMissed`, `HeartbeatsTool` and `ForgetHeartbeatTool`.
+- `MonitorText::SchedulerStopped`, `QueueStalled`, `TaskMissed`, `Flapping`, `HeartbeatsTool` and
+  `HeartbeatForgetTool`.
 
 ### Changed
 

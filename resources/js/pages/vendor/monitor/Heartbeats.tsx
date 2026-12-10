@@ -35,12 +35,29 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
     const isDefaultQueue = (heartbeat: MonitorHeartbeat) => heartbeat.kind === 'queue' && heartbeat.name === 'default';
     const name = (heartbeat: MonitorHeartbeat) =>
         isDefaultQueue(heartbeat) ? t('monitor.heartbeats.default_queue') : heartbeat.name;
-    const forget = (heartbeat: MonitorHeartbeat) =>
-        router.delete(heartbeat.forget, {
+    const forget = (heartbeat: MonitorHeartbeat, href: string) =>
+        router.delete(href, {
             preserveScroll: true,
             onStart: () => setForgetting(heartbeat.id),
             onFinish: () => setForgetting(null),
         });
+    const forgetButton = (heartbeat: MonitorHeartbeat, className?: string) => {
+        const href = heartbeat.forget;
+        return (
+            href && (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className={className}
+                    disabled={forgetting === heartbeat.id}
+                    aria-label={t('monitor.heartbeats.forget_label', { name: name(heartbeat) })}
+                    onClick={() => forget(heartbeat, href)}
+                >
+                    {t('monitor.heartbeats.forget')}
+                </Button>
+            )
+        );
+    };
 
     return (
         <div className="grid grid-cols-1 gap-6">
@@ -68,27 +85,48 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
                                 <span className="text-xs text-muted-foreground">
                                     {t(`monitor.heartbeats.kinds.${heartbeat.kind}`)}
                                 </span>
+                                {heartbeat.shares_name && (
+                                    <span className="text-xs text-destructive">
+                                        {t('monitor.heartbeats.shares_name', { name: heartbeat.name })}
+                                    </span>
+                                )}
+                                {/* On a phone the button sits here, so that the table fits without its own column. */}
+                                {forgetButton(heartbeat, '-ml-3 justify-self-start sm:hidden')}
                             </div>
                         ),
                     },
                     {
                         id: 'status',
                         header: t('monitor.heartbeats.status'),
-                        cell: (heartbeat) =>
-                            heartbeat.late_since ? (
-                                <div className="grid justify-items-start gap-1">
-                                    <Badge variant="destructive">{t('monitor.heartbeats.late')}</Badge>
+                        cell: (heartbeat) => (
+                            <div className="flex flex-col items-start gap-1">
+                                {heartbeat.late_since ? (
+                                    <>
+                                        <Badge variant="destructive">{t('monitor.heartbeats.late')}</Badge>
+                                        <span className="text-xs text-muted-foreground">
+                                            {t('monitor.heartbeats.late_since', {
+                                                date: moment(locale, heartbeat.late_since),
+                                            })}
+                                        </span>
+                                    </>
+                                ) : (
+                                    <Badge variant="secondary">
+                                        {t(
+                                            heartbeat.kind === 'queue' && !heartbeat.due_at
+                                                ? 'monitor.heartbeats.answered'
+                                                : 'monitor.heartbeats.on_time',
+                                        )}
+                                    </Badge>
+                                )}
+                                {heartbeat.mails_paused_until && (
                                     <span className="text-xs text-muted-foreground">
-                                        {t('monitor.heartbeats.late_since', {
-                                            date: moment(locale, heartbeat.late_since),
+                                        {t('monitor.heartbeats.mails_paused', {
+                                            date: moment(locale, heartbeat.mails_paused_until),
                                         })}
                                     </span>
-                                </div>
-                            ) : (
-                                <Badge variant={heartbeat.due_at ? 'secondary' : 'outline'}>
-                                    {t(heartbeat.due_at ? 'monitor.heartbeats.on_time' : 'monitor.heartbeats.waiting')}
-                                </Badge>
-                            ),
+                                )}
+                            </div>
+                        ),
                     },
                     {
                         id: 'expression',
@@ -123,17 +161,8 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
                     {
                         id: 'forget',
                         header: t('monitor.heartbeats.forget'),
-                        cell: (heartbeat) => (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={forgetting === heartbeat.id}
-                                aria-label={t('monitor.heartbeats.forget_label', { name: name(heartbeat) })}
-                                onClick={() => forget(heartbeat)}
-                            >
-                                {t('monitor.heartbeats.forget')}
-                            </Button>
-                        ),
+                        cell: (heartbeat) => forgetButton(heartbeat),
+                        showFrom: 'sm',
                         className: 'text-right',
                     },
                 ]}

@@ -210,7 +210,10 @@ pub async fn heartbeats<U: MonitorViewer>(viewer: Authenticated<U>, request: Req
                 .into_iter()
                 .map(|heartbeat| {
                     Ok(ListedHeartbeat {
-                        forget: route!(forget_heartbeat::<U>, heartbeat.id)?,
+                        forget: heartbeat
+                            .forgettable
+                            .then(|| route!(forget_heartbeat::<U>, heartbeat.id))
+                            .transpose()?,
                         heartbeat,
                     })
                 })
@@ -406,12 +409,12 @@ struct HeartbeatsPage {
     links: Links,
 }
 
-/// A sign of life in the list, with where it is no longer watched, with `DELETE`.
+/// A sign of life in the list, with where it is no longer watched, with `DELETE`, where that stops watching it.
 #[derive(Serialize)]
 struct ListedHeartbeat {
     #[serde(flatten)]
     heartbeat: Heartbeat,
-    forget: String,
+    forget: Option<String>,
 }
 
 /// What a report was asked for, with the defaults filled in.

@@ -21,7 +21,10 @@ const scheduler: MonitorHeartbeat = {
     last_ran_at: null,
     due_at: '2026-12-10T10:06:00Z',
     late_since: null,
-    forget: '/admin/monitor/heartbeats/1',
+    mails_paused_until: null,
+    shares_name: false,
+    forgettable: false,
+    forget: null,
 };
 
 const queue: MonitorHeartbeat = {
@@ -30,7 +33,6 @@ const queue: MonitorHeartbeat = {
     kind: 'queue',
     name: 'default',
     due_at: null,
-    forget: '/admin/monitor/heartbeats/2',
 };
 
 const task: MonitorHeartbeat = {
@@ -42,6 +44,7 @@ const task: MonitorHeartbeat = {
     last_ran_at: '2026-12-10T09:00:00Z',
     due_at: '2026-12-10T10:05:00Z',
     late_since: '2026-12-10T10:05:00Z',
+    forgettable: true,
     forget: '/admin/monitor/heartbeats/3',
 };
 
@@ -68,7 +71,7 @@ describe.each(['de', 'en'])('Heartbeats (%s)', (locale) => {
         expect(within(first).getByText(t('monitor.heartbeats.kinds.scheduler'))).toBeTruthy();
         expect(within(first).getByText(t('monitor.heartbeats.on_time'))).toBeTruthy();
         expect(within(second).getByText(t('monitor.heartbeats.default_queue'))).toBeTruthy();
-        expect(within(second).getByText(t('monitor.heartbeats.waiting'))).toBeTruthy();
+        expect(within(second).getByText(t('monitor.heartbeats.answered'))).toBeTruthy();
         expect(within(third).getByText('0 * * * *')).toBeTruthy();
         expect(within(third).getByText(t('monitor.heartbeats.late'))).toBeTruthy();
         expect(
@@ -79,16 +82,60 @@ describe.each(['de', 'en'])('Heartbeats (%s)', (locale) => {
         expect(screen.getByText(t('monitor.heartbeats.hint'))).toBeTruthy();
     });
 
+    it('says when a sign of life flaps, and when two tasks seem to share a name', () => {
+        show([
+            { ...scheduler, mails_paused_until: '2026-12-10T11:07:00Z' },
+            { ...task, late_since: null, shares_name: true },
+        ]);
+
+        const [, flapping, shared] = within(screen.getByRole('table')).getAllByRole('row');
+        expect(
+            within(flapping).getByText(
+                t('monitor.heartbeats.mails_paused').replace(':date', moment(locale, '2026-12-10T11:07:00Z')),
+            ),
+        ).toBeTruthy();
+        expect(
+            within(shared).getByText(t('monitor.heartbeats.shares_name').replace(':name', 'reports:send')),
+        ).toBeTruthy();
+    });
+
+    it('says nothing of either while it is not so', () => {
+        show([scheduler, task]);
+
+        expect(screen.queryByText(t('monitor.heartbeats.shares_name').replace(':name', 'reports:send'))).toBeNull();
+        expect(screen.queryByText(t('monitor.heartbeats.mails_paused').split(':date')[0], { exact: false })).toBeNull();
+    });
+
+    it('offers to stop watching only what would stay away', () => {
+        show([scheduler, queue, task]);
+
+        const [, first, second, third] = within(screen.getByRole('table')).getAllByRole('row');
+        expect(within(first).queryByRole('button')).toBeNull();
+        expect(within(second).queryByRole('button')).toBeNull();
+        expect(within(third).getAllByRole('button', { name: /reports:send/ })).toHaveLength(2);
+    });
+
+    it('puts the button under the name on a phone, and in its own column from sm on', () => {
+        show([task]);
+
+        const [, row] = within(screen.getByRole('table')).getAllByRole('row');
+        const [nameCell] = within(row).getAllByRole('cell');
+        expect(within(nameCell).getByRole('button').className).toContain('sm:hidden');
+        const forgetColumn = screen.getByRole('columnheader', { name: t('monitor.heartbeats.forget') });
+        expect(forgetColumn.dataset.showFrom).toBe('sm');
+    });
+
     it('stops watching one', async () => {
         show([task]);
 
-        await userEvent.click(
-            screen.getByRole('button', {
-                name: t('monitor.heartbeats.forget_label').replace(':name', 'reports:send'),
-            }),
-        );
+        const [phone, wide] = screen.getAllByRole('button', {
+            name: t('monitor.heartbeats.forget_label').replace(':name', 'reports:send'),
+        });
+        await userEvent.click(phone);
+        await userEvent.click(wide);
 
-        expect(remove).toHaveBeenCalledWith('/admin/monitor/heartbeats/3', expect.anything());
+        expect(remove).toHaveBeenNthCalledWith(1, '/admin/monitor/heartbeats/3', expect.anything());
+        expect(remove).toHaveBeenNthCalledWith(2, '/admin/monitor/heartbeats/3', expect.anything());
     });
 
     it('says when there are none yet', () => {
