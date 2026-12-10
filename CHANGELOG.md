@@ -3,7 +3,7 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
-## 0.6.0 – Unreleased
+## 0.6.0 – 2026-12-11
 
 The pages' props are typed in Rust: each page is a struct the application's `wayfinder:generate` writes as TypeScript,
 so a page and the handler that renders it can't drift apart unnoticed.
