@@ -2110,3 +2110,43 @@ async fn a_check_that_read_a_task_as_late_doesnt_mark_it_once_it_came(app: Appli
     assert!(!marked);
     assert_eq!(heartbeat("hourly-report").await.missed_at, None);
 }
+
+#[laravel::test(app = create_watching)]
+async fn a_report_written_after_its_task_came_back_is_resolved_so_the_next_outage_is_mailed(app: Application) {
+    let mails = mail::fake();
+    crate::activate().await.unwrap();
+    let to_ben = || {
+        mails
+            .sent::<IssueMail>()
+            .into_iter()
+            .filter(|mail| mail.has_to("ben@example.com"))
+            .count()
+    };
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    all_but_seen_at("hourly-report", at("2026-12-10T11:06:00Z")).await;
+    app.travel_to(at("2026-12-10T11:06:00Z"));
+    // A check marks the task late; its report waits in the process for the next write.
+    let monitor = app.resolve::<Monitor>().await;
+    crate::heartbeat::check(&monitor).await.unwrap();
+    // The task starts before that write, and finds no report to resolve yet.
+    db::table("monitor_heartbeats")
+        .filter(col("name").eq("hourly-report"))
+        .update(db::values! {
+            last_seen_at: at("2026-12-10T11:06:00Z"),
+            due_at: at("2026-12-10T12:05:00Z"),
+            missed_at: None::<Timestamp>,
+        })
+        .await
+        .unwrap();
+    app.tick("monitor").await.unwrap();
+    assert_eq!(open_lapses().await, Vec::<String>::new());
+    assert_eq!(to_ben(), 1);
+
+    all_but_seen_at("hourly-report", at("2026-12-10T12:06:00Z")).await;
+    app.travel_to(at("2026-12-10T12:06:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    assert_eq!(open_lapses().await, ["hourly-report"]);
+    assert_eq!(to_ben(), 2);
+}

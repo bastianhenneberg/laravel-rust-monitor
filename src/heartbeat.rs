@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::Monitor;
 use crate::events::HeartbeatForgotten;
 use crate::masking;
-use crate::recorder::{Fingerprint, Place};
+use crate::recorder::{Fingerprint, Occurrences, Place};
 use crate::switch;
 use crate::viewer::{MonitorViewer, allowed};
 
@@ -523,6 +523,33 @@ pub(crate) enum LapseMail {
         paused_until: Timestamp,
     },
     Paused,
+}
+
+/// Resolves the reports just written of signs of life that came again before they were: a check marked one late and
+/// counted its report, then it came and found no report to resolve yet. Run after the write, so that either this sees
+/// it came or its return sees the report.
+pub(crate) async fn settle_returned(issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
+    for (fingerprint, issue) in issues {
+        let Some(lapse) = Lapse::from_exception_type(&issue.exception_type) else {
+            continue;
+        };
+        let (Place::Task { name } | Place::Job { name }) = &issue.place else {
+            continue;
+        };
+        let still_missed = HeartbeatRecord::query()
+            .filter(HeartbeatRecord::kind.eq(lapse.kind()))
+            .filter(HeartbeatRecord::name.eq(name.as_str()))
+            .filter(HeartbeatRecord::missed_at.is_not_null())
+            .exists()
+            .await?;
+        if !still_missed {
+            db::table("monitor_issues")
+                .filter(col("fingerprint").eq(fingerprint.to_hex()) & col("resolved_at").is_null())
+                .update(values! { resolved_at: laravel::now().timestamp() })
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 fn lapse_fingerprint(lapse: Lapse, name: &str) -> Fingerprint {
