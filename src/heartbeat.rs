@@ -393,12 +393,14 @@ fn record_lapse(monitor: &Monitor, record: &HeartbeatRecord, at: Timestamp) {
 pub(crate) async fn expect_afresh() -> laravel::Result<()> {
     let monitor = laravel::resolve::<Monitor>().await?;
     let nothing = None::<Timestamp>;
+    let scheduler = HeartbeatKind::Scheduler;
+    let due_at = late_after(&monitor, laravel::now().timestamp());
     db::table("monitor_heartbeats")
-        .update(values! { sent_at: nothing, due_at: nothing, missed_at: nothing })
-        .await?;
-    db::table("monitor_heartbeats")
-        .filter(col("kind").eq(HeartbeatKind::Scheduler))
-        .update(values! { due_at: late_after(&monitor, laravel::now().timestamp()) })
+        .update(values! {
+            sent_at: nothing,
+            due_at: db::raw!("case when kind = {scheduler} then {due_at} end"),
+            missed_at: nothing,
+        })
         .await?;
     Ok(())
 }
