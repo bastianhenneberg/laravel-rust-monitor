@@ -90,6 +90,7 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
         .with_schedule(|schedule, _| {
             schedule.call(nightly_import).every_minute().name("nightly-import");
             schedule.call(async || {}).hourly().name("hourly-report");
+            schedule.call(async || {}).daily().at("01:30").name("nightly-backup");
             schedule
                 .call(async || {})
                 .every_minute()
@@ -1406,6 +1407,135 @@ async fn a_scheduler_that_never_ran_is_expected_from_the_first_check(app: Applic
         lapses().await,
         [("monitor::SchedulerStopped".to_owned(), "schedule:run".to_owned(), 1)]
     );
+}
+
+#[laravel::test(app = create_watching)]
+async fn a_daily_task_is_expected_in_utc_as_the_scheduler_runs_it_over_the_clock_changes(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    // 01:30 UTC is 02:30 in Berlin in winter and 03:30 in summer; the clocks there change at 01:00 UTC on 28 March and
+    // 31 October 2027. The scheduler reads its times in UTC, and so does the monitor: neither moves the task.
+    for (ran, due) in [
+        ("2027-03-27T01:30:00Z", "2027-03-28T01:35:00Z"),
+        ("2027-03-28T01:30:00Z", "2027-03-29T01:35:00Z"),
+        ("2027-10-30T01:30:00Z", "2027-10-31T01:35:00Z"),
+        ("2027-10-31T01:30:00Z", "2027-11-01T01:35:00Z"),
+    ] {
+        // The nights between pass with everything on time, as do the months between the two changes.
+        let night = at(ran).checked_sub(1.minute()).unwrap();
+        db::table("monitor_heartbeats")
+            .update(db::values! { last_seen_at: night, due_at: night.checked_add(6.minutes()).unwrap() })
+            .await
+            .unwrap();
+        app.travel_to(at(ran));
+        app.command("schedule:run").await;
+        assert_eq!(
+            heartbeat("nightly-backup").await.due_at,
+            Some(at(due)),
+            "after the run at {ran}"
+        );
+        // The night before the next run passes without a report.
+        all_but_seen_at("nightly-backup", at(due)).await;
+        app.travel_to(at(due).checked_sub(1.minute()).unwrap());
+        app.tick("monitor").await.unwrap();
+        assert_eq!(lapses().await, [], "before {due}");
+    }
+
+    // Over the change of 28 March, a run that doesn't come is reported all the same.
+    app.travel_to(at("2027-03-29T01:36:00Z"));
+    all_but_seen_at("nightly-backup", at("2027-03-29T01:36:00Z")).await;
+    db::table("monitor_heartbeats")
+        .filter(col("name").eq("nightly-backup"))
+        .update(db::values! { due_at: at("2027-03-29T01:35:00Z") })
+        .await
+        .unwrap();
+    app.tick("monitor").await.unwrap();
+    assert_eq!(
+        lapses().await,
+        [("monitor::TaskMissed".to_owned(), "nightly-backup".to_owned(), 1)]
+    );
+}
+
+#[laravel::test(app = create_watching)]
+async fn of_several_processes_that_find_a_task_late_one_reports_it(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    all_but_seen_at("hourly-report", at("2026-12-10T11:06:00Z")).await;
+    app.travel_to(at("2026-12-10T11:06:00Z"));
+    let here = app.resolve::<Monitor>().await;
+    let process = || {
+        let recorder = crate::recorder::Recorder::new(here.recorder.settings().clone());
+        recorder.switch(true);
+        Monitor {
+            recorder: Arc::new(recorder),
+            instance: laravel::str::uuid7(),
+            started: Instant::now(),
+            writing: Arc::default(),
+            digest_checked: Arc::default(),
+            pace: Arc::default(),
+        }
+    };
+    let processes = [process(), process(), process()];
+
+    let [first, second, third] = &processes;
+    let checked = tokio::join!(
+        crate::heartbeat::check(first),
+        crate::heartbeat::check(second),
+        crate::heartbeat::check(third),
+    );
+    checked.0.unwrap();
+    checked.1.unwrap();
+    checked.2.unwrap();
+    for process in &processes {
+        crate::writer::write(process).await.unwrap();
+    }
+    app.travel(1.minute());
+    for process in &processes {
+        crate::heartbeat::check(process).await.unwrap();
+        crate::writer::write(process).await.unwrap();
+    }
+
+    assert_eq!(
+        lapses().await,
+        [("monitor::TaskMissed".to_owned(), "hourly-report".to_owned(), 1)]
+    );
+}
+
+/// The schedule isn't public, so the monitor can't tell a task taken out of it from one that no longer starts, such as
+/// one a deploy lost: it reports either once, and someone who knows stops watching it.
+#[laravel::test(app = create_watching)]
+async fn a_task_taken_out_of_the_schedule_is_reported_once_and_stays_quiet_once_forgotten(app: Application) {
+    let _mails = mail::fake();
+    crate::activate().await.unwrap();
+    app.travel_to(at("2026-12-10T10:00:00Z"));
+    app.command("schedule:run").await;
+    for hour in ["11:06", "12:06", "15:06"] {
+        let now = at(&format!("2026-12-10T{hour}:00Z"));
+        all_but_seen_at("hourly-report", now).await;
+        app.travel_to(now);
+        app.tick("monitor").await.unwrap();
+    }
+    assert_eq!(
+        lapses().await,
+        [("monitor::TaskMissed".to_owned(), "hourly-report".to_owned(), 1)]
+    );
+
+    let admin = Admin {
+        email: "anna@example.com",
+        german: true,
+    };
+    crate::heartbeat::forget(&admin, heartbeat("hourly-report").await.id)
+        .await
+        .unwrap();
+    all_but_seen_at("hourly-report", at("2026-12-10T18:06:00Z")).await;
+    app.travel_to(at("2026-12-10T18:06:00Z"));
+    app.tick("monitor").await.unwrap();
+
+    let names: Vec<String> = db::table("monitor_heartbeats").pluck("name").await.unwrap();
+    assert!(!names.contains(&"hourly-report".to_owned()), "{names:?}");
+    assert_eq!(lapses().await.len(), 1);
 }
 
 #[laravel::test]
