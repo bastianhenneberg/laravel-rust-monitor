@@ -454,6 +454,8 @@ async fn slow_queries_are_written_with_their_shape(app: Application) {
 
 #[laravel::test(app = create)]
 async fn a_tick_costs_a_handful_of_queries_whatever_it_writes(app: Application) {
+    // The signs of life are checked once a minute: the first tick does it, and the counted one stays in its minute.
+    app.freeze_time();
     let _mails = mail::fake();
     crate::activate().await.unwrap();
     app.get("/fail").await.assert_server_error();
