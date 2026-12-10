@@ -24,7 +24,8 @@ queue, and each scheduled task by its time.
   sends each watched queue a small job its worker answers. Each scheduled task is expected by the next time its cron
   expression names, which the scheduler reports with each start or skip, plus a grace period. What is late is reported
   once as an error group, `monitor::SchedulerStopped`, `monitor::QueueStalled` or `monitor::TaskMissed`, and mailed
-  as errors are, within their limits.
+  as errors are, within their limits; the tick sends that mail at once rather than queueing it, as the queue may be the
+  one that stalled.
 - `MonitorServiceProvider::late_after` sets the grace period, 5 minutes unless set; `watch_queue` watches a queue
   beside the default one.
 - The page `/monitor/heartbeats` with `DELETE /monitor/heartbeats/{heartbeat}` to stop watching one, such as a task

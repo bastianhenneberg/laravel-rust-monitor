@@ -110,16 +110,23 @@ async fn announce_groups<U: MonitorViewer>(written: &HashMap<Fingerprint, Occurr
             hold_for_digest().await?;
             continue;
         }
+        // A sign of life that didn't come may be the queue's own worker: its mail goes out from here, not through it.
+        let lapse = Lapse::from_exception_type(&issue.exception_type).is_some();
         for recipient in &recipients {
             let mail = recipient.with_locale(async { issue_mail(recipient, &issue) }).await;
-            mail::to(recipient.mail_address()).queue(mail).await?;
+            let to = mail::to(recipient.mail_address());
+            if lapse {
+                to.send(mail).await?;
+            } else {
+                to.queue(mail).await?;
+            }
         }
     }
     Ok(())
 }
 
 /// Whether this process announces the group: the one whose update marks it wins, however many processes saw it. At
-/// most once: when queueing the mail fails after, the group stays without one rather than getting two.
+/// most once: when sending or queueing the mail fails after, the group stays without one rather than getting two.
 pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
     let marked = db::table("monitor_issues")
         .filter(col("id").eq(issue) & col("notified_at").is_null())

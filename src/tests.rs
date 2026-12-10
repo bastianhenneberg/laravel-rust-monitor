@@ -1308,10 +1308,10 @@ async fn a_task_that_doesnt_start_by_its_time_is_reported_once_and_mailed(app: A
         lapses().await,
         [("monitor::TaskMissed".to_owned(), "hourly-report".to_owned(), 1)]
     );
-    mails.assert_queued_where::<IssueMail>(|mail| {
+    mails.assert_sent_where::<IssueMail>(|mail| {
         mail.has_to("anna@example.com") && mail.subject() == "Die geplante Aufgabe hourly-report ist nicht gelaufen"
     });
-    mails.assert_queued_where::<IssueMail>(|mail| {
+    mails.assert_sent_where::<IssueMail>(|mail| {
         mail.has_to("ben@example.com")
             && mail.subject() == "The scheduled task hourly-report didn't run"
             && mail
@@ -1358,7 +1358,7 @@ async fn a_stopped_scheduler_is_reported_once_without_the_tasks_it_didnt_start(a
         lapses().await,
         [("monitor::SchedulerStopped".to_owned(), "schedule:run".to_owned(), 1)]
     );
-    mails.assert_queued_where::<IssueMail>(|mail| {
+    mails.assert_sent_where::<IssueMail>(|mail| {
         mail.has_to("anna@example.com") && mail.subject() == "Der Scheduler läuft nicht"
     });
 
@@ -1544,7 +1544,7 @@ async fn a_worker_answers_the_job_the_monitor_sends_its_queue() {
         .with_envs([("QUEUE_CONNECTION", "database")])
         .create();
     app.scope(async || {
-        let _mails = mail::fake();
+        let mails = mail::fake();
         crate::activate().await.unwrap();
         app.travel_to(at("2026-12-10T10:00:00Z"));
         app.command("schedule:run").await;
@@ -1564,6 +1564,16 @@ async fn a_worker_answers_the_job_the_monitor_sends_its_queue() {
                 ("monitor::QueueStalled".to_owned(), "default".to_owned(), 1),
                 ("monitor::QueueStalled".to_owned(), "mails".to_owned(), 1),
             ]
+        );
+        // Its mail goes out at once, not through a queue nobody takes jobs from.
+        mails.assert_sent_where::<IssueMail>(|mail| {
+            mail.has_to("ben@example.com") && mail.subject() == "No worker takes the jobs of the queue default"
+        });
+        assert!(
+            mails
+                .queued::<IssueMail>()
+                .iter()
+                .all(|mail| mail.subject().contains("nightly-import"))
         );
 
         app.command("queue:work --queue=default,mails --stop-when-empty").await;
