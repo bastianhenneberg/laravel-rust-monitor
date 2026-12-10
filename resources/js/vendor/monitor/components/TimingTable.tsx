@@ -1,8 +1,12 @@
+import { type MonitorPeriod, type MonitorReportQuery, type MonitorTiming } from '@/wayfinder/pages';
+
 import { duration, count } from '../format';
 import { Path } from './Path';
 import { useTranslation } from '../i18n';
-import { DEFAULT_PERIOD, type MonitorReportQuery, type MonitorTiming } from '../types';
 import { useDataTable } from '../ui';
+
+/** What a report covers unless asked. */
+const DEFAULT_PERIOD: MonitorPeriod = 'day';
 
 /** Routes or jobs with their run times; sortable by the server where `query` says how it sorted. */
 export function TimingTable({

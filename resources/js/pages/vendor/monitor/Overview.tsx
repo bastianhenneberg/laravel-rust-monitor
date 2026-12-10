@@ -1,27 +1,14 @@
 import { setLayoutProps, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 
+import { type PageProps } from '@/wayfinder/pages';
+
 import { TimingTable } from '../../../vendor/monitor/components/TimingTable';
 import { count, duration, percent, withQuery } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, PeriodChoice, Section, Stat } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
-import { type MonitorLinks, type MonitorTiming, type Period } from '../../../vendor/monitor/types';
 
-interface OverviewProps {
-    overview: {
-        period: Period;
-        open_issues: number;
-        new_issues: number;
-        requests: number;
-        failures: number;
-        p95_ms: number | null;
-        slowest: MonitorTiming[];
-        late_heartbeats: number;
-    };
-    links: MonitorLinks;
-}
-
-export default function Overview({ overview, links }: OverviewProps) {
+export default function Overview({ overview, links }: PageProps<'vendor/monitor/Overview'>) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const title = t('monitor.title');

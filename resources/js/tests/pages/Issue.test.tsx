@@ -3,9 +3,10 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
+import { type MonitorIssue } from '@/wayfinder/pages';
+
 import Issue from '../../pages/vendor/monitor/Issue';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { type MonitorIssue } from '../../vendor/monitor/types';
 import { inLocale, issue, links, path, Ui } from '../ui';
 
 // The router's methods, as setup.ts watches them.

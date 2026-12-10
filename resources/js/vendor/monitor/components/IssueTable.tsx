@@ -2,10 +2,10 @@ import { Link } from '@inertiajs/react';
 import { Path } from './Path';
 
 import { Badge } from '@/components/ui/badge';
+import { type MonitorListedIssue } from '@/wayfinder/pages';
 
 import { count, moment } from '../format';
 import { issueTitle, useTranslation } from '../i18n';
-import { type MonitorListedIssue } from '../types';
 import { type MonitorTableProps, useDataTable } from '../ui';
 
 /** Error groups, each linking to its page. */

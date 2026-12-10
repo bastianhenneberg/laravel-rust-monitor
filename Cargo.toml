@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-monitor"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, signs of life of scheduler, queues and tasks, a mail on a new error."
@@ -52,9 +52,12 @@ tracing = "0.1"
 # ts-rs (MIT), as laravel-rust-permissions and the application's own page types: the types the pages show, in
 # TypeScript, for an application whose pages pass them on. Only with the `typescript` feature.
 ts-rs = { version = "12", optional = true }
+# The props of the pages as typed structs (MIT, ours, the companion of the framework's Inertia): `wayfinder:generate`
+# writes their TypeScript into the application, where the pages read it. Only with the `ui` feature.
+laravel-rust-wayfinder = { version = "0.3.2", optional = true }
 # The sibling package for MCP (MIT): tokens, areas, the log and the protocol, which the monitor's tools plug into
 # rather than speaking MCP themselves. Only with the `mcp` feature.
-laravel-rust-mcp-access = { version = "0.5.0", optional = true }
+laravel-rust-mcp-access = { version = "0.6.0", optional = true }
 # serde_json (MIT/Apache-2.0) comes with the framework and laravel-rust-mcp-access: a tool's schema and answer are JSON
 # values. Only with the `mcp` feature.
 serde_json = { version = "1", optional = true }
@@ -65,9 +68,10 @@ serde_json = { version = "1", optional = true }
 rustix = { version = "1", default-features = false, features = ["fs"] }
 
 [features]
-# The monitor's pages, rendered with Inertia, and `laravel monitor:ui`. Without it the same routes answer JSON.
-ui = ["laravel-rust/inertia"]
-# `ts_rs::TS` for the types the pages show.
+# The monitor's pages, rendered with Inertia, their props typed for `wayfinder:generate`, and `laravel monitor:ui`.
+# Without it the same routes answer JSON.
+ui = ["laravel-rust/inertia", "dep:laravel-rust-wayfinder", "typescript"]
+# `ts_rs::TS` for the types the pages show. `ui` brings it along.
 typescript = ["dep:ts-rs"]
 # The monitor's tools for MCP clients, on laravel-rust-mcp-access.
 mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]

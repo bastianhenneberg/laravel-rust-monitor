@@ -1,26 +1,15 @@
 import { setLayoutProps, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 
+import { type PageProps } from '@/wayfinder/pages';
+
 import { IssueTable } from '../../../vendor/monitor/components/IssueTable';
 import { TimingTable } from '../../../vendor/monitor/components/TimingTable';
 import { withQuery } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, PeriodChoice, Section } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
-import {
-    type MonitorLinks,
-    type MonitorListedIssue,
-    type MonitorReportQuery,
-    type MonitorTiming,
-} from '../../../vendor/monitor/types';
 
-interface JobsProps {
-    jobs: MonitorTiming[];
-    failing: MonitorListedIssue[];
-    query: MonitorReportQuery;
-    links: MonitorLinks;
-}
-
-export default function Jobs({ jobs, failing, query, links }: JobsProps) {
+export default function Jobs({ jobs, failing, query, links }: PageProps<'vendor/monitor/Jobs'>) {
     const { t } = useTranslation();
     const { url } = usePage();
     const title = t('monitor.tabs.jobs');

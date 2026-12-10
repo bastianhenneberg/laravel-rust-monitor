@@ -11,6 +11,21 @@ use laravel_rust_monitor::assert_ui_current;
 
 use crate::common::{self, User, counting_queries, heartbeat, issue, timing};
 
+/// The TypeScript the pages read their props from, as `wayfinder:generate` writes it into an application: checked in
+/// at `resources/js/wayfinder`, so the pages are type-checked here. `MONITOR_BLESS=1` writes it anew.
+#[laravel::test(app = common::create)]
+async fn the_types_of_the_pages_are_current(app: Application) -> laravel::Result<()> {
+    let command = if std::env::var_os("MONITOR_BLESS").is_some() {
+        "wayfinder:generate"
+    } else {
+        "wayfinder:generate --check"
+    };
+
+    app.command(command).await.assert_successful();
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn the_front_page_shows_the_figures_and_links_its_parts(app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;

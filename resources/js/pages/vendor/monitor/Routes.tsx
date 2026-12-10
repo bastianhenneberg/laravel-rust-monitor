@@ -1,19 +1,14 @@
 import { setLayoutProps, usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 
+import { type PageProps } from '@/wayfinder/pages';
+
 import { TimingTable } from '../../../vendor/monitor/components/TimingTable';
 import { withQuery } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, PeriodChoice } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
-import { type MonitorLinks, type MonitorReportQuery, type MonitorTiming } from '../../../vendor/monitor/types';
 
-interface RoutesProps {
-    routes: MonitorTiming[];
-    query: MonitorReportQuery;
-    links: MonitorLinks;
-}
-
-export default function Routes({ routes, query, links }: RoutesProps) {
+export default function Routes({ routes, query, links }: PageProps<'vendor/monitor/Routes'>) {
     const { t } = useTranslation();
     const { url } = usePage();
     const title = t('monitor.tabs.routes');

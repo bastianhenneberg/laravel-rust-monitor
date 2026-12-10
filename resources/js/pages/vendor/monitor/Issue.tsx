@@ -3,25 +3,15 @@ import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { type PageProps } from '@/wayfinder/pages';
 
 import { HourChart } from '../../../vendor/monitor/components/HourChart';
 import { Path } from '../../../vendor/monitor/components/Path';
 import { count, moment } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, Section, Stat } from '../../../vendor/monitor/frame';
 import { isLapse, issueTitle, useTranslation } from '../../../vendor/monitor/i18n';
-import { type MonitorIssue, type MonitorLinks } from '../../../vendor/monitor/types';
 
-interface IssueProps {
-    issue: MonitorIssue;
-    place: string;
-    state: { status: 'open' } | { status: 'resolved'; at: string; by: number | null };
-    hours: { hour: string; count: number }[];
-    /** Resolved with `POST`, opened again with `DELETE`. */
-    resolution: string;
-    links: MonitorLinks;
-}
-
-export default function Issue({ issue, place, state, hours, resolution, links }: IssueProps) {
+export default function Issue({ issue, place, state, hours, resolution, links }: PageProps<'vendor/monitor/Issue'>) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const [processing, setProcessing] = useState(false);

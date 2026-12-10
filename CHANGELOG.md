@@ -3,6 +3,32 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.6.0 – Unreleased
+
+The pages' props are typed in Rust: each page is a struct the application's `wayfinder:generate` writes as TypeScript,
+so a page and the handler that renders it can't drift apart unnoticed.
+
+### Upgrading
+
+1. Raise this dependency to `0.6`, and laravel-rust-mcp-access to `0.6` where you use `mcp`.
+2. With `ui`, register laravel-rust-wayfinder's `WayfinderServiceProvider` (0.3) if the application doesn't yet, run
+   `laravel monitor:ui`, which writes the pages anew and removes `vendor/monitor/types.ts`, and then
+   `laravel wayfinder:generate` for their props in `@/wayfinder/pages`.
+3. Code of your own that imported from `@/vendor/monitor/types` imports the generated types from `@/wayfinder/pages`
+   instead: `Period` is `MonitorPeriod`, `IssueKind` `MonitorIssueKind`, `IssueStatus` `MonitorIssueStatus`, and a
+   sign of life in the list with its `forget` link `MonitorListedHeartbeat`.
+
+The routes answer the same JSON and send the pages the same props as before.
+
+### Changed
+
+- `ui` brings `typescript` and the optional dependency laravel-rust-wayfinder 0.3: the seven pages are
+  `#[derive(Page)]` structs, and the types only the pages use are described too (`MonitorLinks`,
+  `MonitorListedIssue`, `MonitorPages`, `MonitorIssuesQuery`, `MonitorListedHeartbeat`, `MonitorReportQuery`).
+- The pages read their props from `@/wayfinder/pages`; `vendor/monitor/types.ts` is gone.
+- Requires laravel-rust-mcp-access 0.6 with `mcp`.
+- The test of a tick's queries no longer counts one more depending on the time of day.
+
 ## 0.5.1 – 2026-12-10
 
 ### Fixed

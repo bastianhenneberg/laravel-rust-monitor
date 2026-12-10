@@ -38,7 +38,6 @@ const PAGES: Pages = laravel_rust_support::pages![
     "vendor/monitor/frame.tsx",
     "vendor/monitor/i18n.ts",
     "vendor/monitor/toasts.ts",
-    "vendor/monitor/types.ts",
     "vendor/monitor/ui.tsx",
 ];
 

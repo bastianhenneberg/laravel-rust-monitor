@@ -3,16 +3,17 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 
+import { type MonitorListedHeartbeat } from '@/wayfinder/pages';
+
 import Heartbeats from '../../pages/vendor/monitor/Heartbeats';
 import { moment } from '../../vendor/monitor/format';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { type MonitorHeartbeat } from '../../vendor/monitor/types';
 import { inLocale, links, Ui } from '../ui';
 
 // The router's method, as setup.ts watches it.
 const remove = vi.spyOn(router, 'delete');
 
-const scheduler: MonitorHeartbeat = {
+const scheduler: MonitorListedHeartbeat = {
     id: 1,
     kind: 'scheduler',
     name: 'schedule:run',
@@ -27,7 +28,7 @@ const scheduler: MonitorHeartbeat = {
     forget: null,
 };
 
-const queue: MonitorHeartbeat = {
+const queue: MonitorListedHeartbeat = {
     ...scheduler,
     id: 2,
     kind: 'queue',
@@ -35,7 +36,7 @@ const queue: MonitorHeartbeat = {
     due_at: null,
 };
 
-const task: MonitorHeartbeat = {
+const task: MonitorListedHeartbeat = {
     ...scheduler,
     id: 3,
     kind: 'task',
@@ -53,7 +54,7 @@ describe.each(['de', 'en'])('Heartbeats (%s)', (locale) => {
 
     beforeEach(() => vi.clearAllMocks());
 
-    function show(heartbeats: MonitorHeartbeat[]) {
+    function show(heartbeats: MonitorListedHeartbeat[]) {
         inLocale(locale);
         render(
             <Ui>

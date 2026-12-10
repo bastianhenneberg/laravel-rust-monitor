@@ -96,6 +96,8 @@ pub fn configure_with(provider: fn() -> MonitorServiceProvider<User>) -> Applica
         })
         .with_providers(move |providers| {
             providers.add(provider());
+            #[cfg(feature = "ui")]
+            providers.add(laravel_rust_wayfinder::WayfinderServiceProvider::new());
         })
         .with_routing(|routing, _| {
             routing.web(|route| {

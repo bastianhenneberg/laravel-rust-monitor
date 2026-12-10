@@ -3,19 +3,14 @@ import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { type MonitorListedHeartbeat, type PageProps } from '@/wayfinder/pages';
 
 import { moment } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
-import { type MonitorHeartbeat, type MonitorLinks } from '../../../vendor/monitor/types';
 import { useDataTable } from '../../../vendor/monitor/ui';
 
-interface HeartbeatsProps {
-    heartbeats: MonitorHeartbeat[];
-    links: MonitorLinks;
-}
-
-export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
+export default function Heartbeats({ heartbeats, links }: PageProps<'vendor/monitor/Heartbeats'>) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const DataTable = useDataTable();
@@ -32,16 +27,17 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
     }, [t, title, url, links.overview]);
 
     const when = (at: string | null) => (at ? moment(locale, at) : t('monitor.heartbeats.never'));
-    const isDefaultQueue = (heartbeat: MonitorHeartbeat) => heartbeat.kind === 'queue' && heartbeat.name === 'default';
-    const name = (heartbeat: MonitorHeartbeat) =>
+    const isDefaultQueue = (heartbeat: MonitorListedHeartbeat) =>
+        heartbeat.kind === 'queue' && heartbeat.name === 'default';
+    const name = (heartbeat: MonitorListedHeartbeat) =>
         isDefaultQueue(heartbeat) ? t('monitor.heartbeats.default_queue') : heartbeat.name;
-    const forget = (heartbeat: MonitorHeartbeat, href: string) =>
+    const forget = (heartbeat: MonitorListedHeartbeat, href: string) =>
         router.delete(href, {
             preserveScroll: true,
             onStart: () => setForgetting(heartbeat.id),
             onFinish: () => setForgetting(null),
         });
-    const forgetButton = (heartbeat: MonitorHeartbeat, className?: string) => {
+    const forgetButton = (heartbeat: MonitorListedHeartbeat, className?: string) => {
         const href = heartbeat.forget;
         return (
             href && (
