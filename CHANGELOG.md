@@ -3,6 +3,15 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.5.1 – 2026-12-10
+
+### Fixed
+
+- `events::HeartbeatForgotten` says which sign of life was forgotten: it carries its `kind` and `name` besides
+  `heartbeat_id`. When it is dispatched, the row is gone, so a listener such as an audit log could not look them up.
+  `forget` reads the row locked in the transaction that deletes it, so the event names the sign of life as it was
+  deleted, even while the scheduler writes to it.
+
 ## 0.5.0 – 2026-12-10
 
 The monitor watches that the application's background work runs at all: the scheduler, a worker for each watched

@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-monitor"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 rust-version = "1.99"
 description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, signs of life of scheduler, queues and tasks, a mail on a new error."

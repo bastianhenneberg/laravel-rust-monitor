@@ -3,6 +3,7 @@ use laravel::event;
 use laravel::testing::prelude::*;
 
 use laravel_rust_monitor::events::HeartbeatForgotten;
+use laravel_rust_monitor::heartbeat::HeartbeatKind;
 
 use crate::common::{self, User, heartbeat};
 
@@ -117,7 +118,16 @@ async fn a_sign_of_life_is_forgotten_by_who_asked(app: Application) -> laravel::
     assert_eq!(left, [kept]);
     let forgotten = events.dispatched::<HeartbeatForgotten>();
     assert_eq!(forgotten.len(), 1);
-    assert_eq!((forgotten[0].heartbeat_id, forgotten[0].by), (gone, ada.id));
+    let forgotten = &forgotten[0];
+    assert_eq!(
+        (
+            forgotten.heartbeat_id,
+            forgotten.kind,
+            forgotten.name.as_str(),
+            forgotten.by
+        ),
+        (gone, HeartbeatKind::Task, "reports:send", ada.id)
+    );
 
     for missing in [gone.to_string(), "abc".to_owned()] {
         app.delete(format!("/admin/monitor/heartbeats/{missing}"))

@@ -207,11 +207,15 @@ pub(crate) async fn all() -> laravel::Result<Vec<Heartbeat>> {
 /// `404` when `viewer` may not look at the monitor or there is no such sign of life; when the database fails.
 pub async fn forget<U: MonitorViewer>(viewer: &U, id: i64) -> laravel::Result<Heartbeat> {
     allowed(viewer).await?;
-    let record = HeartbeatRecord::query().find(id).await?.or_abort(404)?;
     let monitor = laravel::resolve::<Monitor>().await?;
-    let heartbeat = Heartbeat::of(record, &monitor, laravel::now().timestamp());
     let by = viewer.auth_id();
     db::transaction(async |_| {
+        let record = HeartbeatRecord::query()
+            .lock_for_update()
+            .find(id)
+            .await?
+            .or_abort(404)?;
+        let heartbeat = Heartbeat::of(record, &monitor, laravel::now().timestamp());
         db::table("monitor_heartbeats")
             .filter(col("id").eq(id))
             .delete()
@@ -223,10 +227,17 @@ pub async fn forget<U: MonitorViewer>(viewer: &U, id: i64) -> laravel::Result<He
             )
             .update(values! { resolved_at: laravel::now().timestamp(), resolved_by: by })
             .await?;
-        HeartbeatForgotten { heartbeat_id: id, by }.dispatch().await
+        HeartbeatForgotten {
+            heartbeat_id: id,
+            kind: heartbeat.kind,
+            name: heartbeat.name.clone(),
+            by,
+        }
+        .dispatch()
+        .await?;
+        Ok(heartbeat)
     })
-    .await?;
-    Ok(heartbeat)
+    .await
 }
 
 /// Writes that the scheduler started a task, `ran`, or skipped it or failed before it, with when it is due next. At

@@ -7,6 +7,8 @@
 
 use laravel::event::Event;
 
+use crate::heartbeat::HeartbeatKind;
+
 /// An error group was resolved: on its page, with the MCP tool `monitor_issue_resolve` or with `monitor:resolve`.
 #[derive(Debug, Clone, Event)]
 #[non_exhaustive]
@@ -31,8 +33,12 @@ pub struct IssueReopened {
 #[derive(Debug, Clone, Event)]
 #[non_exhaustive]
 pub struct HeartbeatForgotten {
-    /// The sign of life, as it was.
+    /// The sign of life's key, which no longer exists.
     pub heartbeat_id: i64,
+    /// What gave it.
+    pub kind: HeartbeatKind,
+    /// `schedule:run`, the queue, or the task's name, as it was when it was forgotten.
+    pub name: String,
     /// Who stopped watching it.
     pub by: i64,
 }

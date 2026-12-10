@@ -1,10 +1,13 @@
 //! The monitor's tools for MCP clients: for the same people as the pages, with the same answers.
 
 use laravel::db::{self, col};
+use laravel::event;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_mcp_access::{McpAction, Outcome};
+use laravel_rust_monitor::events::HeartbeatForgotten;
+use laravel_rust_monitor::heartbeat::HeartbeatKind;
 use serde_json::Value;
 
 use crate::common::mcp::{call, create_mcp, rpc, token};
@@ -289,13 +292,26 @@ async fn clients_learn_which_tools_only_read(app: Application) -> laravel::Resul
 async fn forgetting_a_sign_of_life_deletes_it_and_is_logged(app: Application) -> laravel::Result<()> {
     let ada = User::admin().await?;
     let token = token(&ada).await?;
-    let sign = heartbeat("task", "reports:send", -3).await?;
+    let sign = heartbeat("queue", "mails", -3).await?;
+    let events = event::fake();
 
     let forgotten = call(&app, &token, "monitor_heartbeat_forget", json!({ "id": sign })).await;
 
     assert_eq!(forgotten["isError"], json!(false));
-    assert_eq!(forgotten["structuredContent"]["name"], json!("reports:send"));
+    assert_eq!(forgotten["structuredContent"]["name"], json!("mails"));
     app.assert_database_count("monitor_heartbeats", 0).await;
+    let dispatched = events.dispatched::<HeartbeatForgotten>();
+    assert_eq!(dispatched.len(), 1);
+    let dispatched = &dispatched[0];
+    assert_eq!(
+        (
+            dispatched.heartbeat_id,
+            dispatched.kind,
+            dispatched.name.as_str(),
+            dispatched.by
+        ),
+        (sign, HeartbeatKind::Queue, "mails", ada.id)
+    );
     let logged = McpAction::query().get().await?;
     assert_eq!(logged.len(), 1);
     assert_eq!(
