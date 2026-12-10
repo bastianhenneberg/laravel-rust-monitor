@@ -7,7 +7,7 @@ import Heartbeats from '../../pages/vendor/monitor/Heartbeats';
 import { moment } from '../../vendor/monitor/format';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
 import { type MonitorHeartbeat } from '../../vendor/monitor/types';
-import { inLocale, links, path, Ui } from '../ui';
+import { inLocale, links, Ui } from '../ui';
 
 // The router's method, as setup.ts watches it.
 const remove = vi.spyOn(router, 'delete');
@@ -64,15 +64,16 @@ describe.each(['de', 'en'])('Heartbeats (%s)', (locale) => {
 
         const table = screen.getByRole('table', { name: t('monitor.tabs.heartbeats') });
         const [, first, second, third] = within(table).getAllByRole('row');
-        expect(within(first).getByText(path('schedule:run'))).toBeTruthy();
+        expect(within(first).getByText('schedule:run')).toBeTruthy();
         expect(within(first).getByText(t('monitor.heartbeats.kinds.scheduler'))).toBeTruthy();
         expect(within(first).getByText(t('monitor.heartbeats.on_time'))).toBeTruthy();
-        expect(within(second).getByText(path(t('monitor.heartbeats.default_queue')))).toBeTruthy();
+        expect(within(second).getByText(t('monitor.heartbeats.default_queue'))).toBeTruthy();
         expect(within(second).getByText(t('monitor.heartbeats.waiting'))).toBeTruthy();
         expect(within(third).getByText('0 * * * *')).toBeTruthy();
+        expect(within(third).getByText(t('monitor.heartbeats.late'))).toBeTruthy();
         expect(
             within(third).getByText(
-                t('monitor.heartbeats.late').replace(':date', moment(locale, '2026-12-10T10:05:00Z')),
+                t('monitor.heartbeats.late_since').replace(':date', moment(locale, '2026-12-10T10:05:00Z')),
             ),
         ).toBeTruthy();
         expect(screen.getByText(t('monitor.heartbeats.hint'))).toBeTruthy();

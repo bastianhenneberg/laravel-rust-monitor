@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
-import { Path } from '../../../vendor/monitor/components/Path';
 import { moment } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
@@ -33,10 +32,9 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
     }, [t, title, url, links.overview]);
 
     const when = (at: string | null) => (at ? moment(locale, at) : t('monitor.heartbeats.never'));
+    const isDefaultQueue = (heartbeat: MonitorHeartbeat) => heartbeat.kind === 'queue' && heartbeat.name === 'default';
     const name = (heartbeat: MonitorHeartbeat) =>
-        heartbeat.kind === 'queue' && heartbeat.name === 'default'
-            ? t('monitor.heartbeats.default_queue')
-            : heartbeat.name;
+        isDefaultQueue(heartbeat) ? t('monitor.heartbeats.default_queue') : heartbeat.name;
     const forget = (heartbeat: MonitorHeartbeat) =>
         router.delete(heartbeat.forget, {
             preserveScroll: true,
@@ -60,7 +58,13 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
                         header: t('monitor.heartbeats.name'),
                         cell: (heartbeat) => (
                             <div className="grid min-w-0 gap-1">
-                                <Path>{name(heartbeat)}</Path>
+                                <span
+                                    className={
+                                        isDefaultQueue(heartbeat) ? 'font-medium' : 'font-mono text-sm break-words'
+                                    }
+                                >
+                                    {name(heartbeat)}
+                                </span>
                                 <span className="text-xs text-muted-foreground">
                                     {t(`monitor.heartbeats.kinds.${heartbeat.kind}`)}
                                 </span>
@@ -72,9 +76,14 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
                         header: t('monitor.heartbeats.status'),
                         cell: (heartbeat) =>
                             heartbeat.late_since ? (
-                                <Badge variant="destructive">
-                                    {t('monitor.heartbeats.late', { date: moment(locale, heartbeat.late_since) })}
-                                </Badge>
+                                <div className="grid justify-items-start gap-1">
+                                    <Badge variant="destructive">{t('monitor.heartbeats.late')}</Badge>
+                                    <span className="text-xs text-muted-foreground">
+                                        {t('monitor.heartbeats.late_since', {
+                                            date: moment(locale, heartbeat.late_since),
+                                        })}
+                                    </span>
+                                </div>
                             ) : (
                                 <Badge variant={heartbeat.due_at ? 'secondary' : 'outline'}>
                                     {t(heartbeat.due_at ? 'monitor.heartbeats.on_time' : 'monitor.heartbeats.waiting')}
@@ -85,7 +94,9 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
                         id: 'expression',
                         header: t('monitor.heartbeats.expression'),
                         cell: (heartbeat) =>
-                            heartbeat.expression && <code className="font-mono text-xs">{heartbeat.expression}</code>,
+                            heartbeat.expression && (
+                                <code className="font-mono text-xs whitespace-nowrap">{heartbeat.expression}</code>
+                            ),
                         showFrom: 'lg',
                     },
                     {
@@ -93,18 +104,21 @@ export default function Heartbeats({ heartbeats, links }: HeartbeatsProps) {
                         header: t('monitor.heartbeats.last_seen'),
                         cell: (heartbeat) => when(heartbeat.last_seen_at),
                         showFrom: 'sm',
+                        className: 'whitespace-nowrap',
                     },
                     {
                         id: 'last_ran',
                         header: t('monitor.heartbeats.last_ran'),
                         cell: (heartbeat) => heartbeat.kind === 'task' && when(heartbeat.last_ran_at),
                         showFrom: 'md',
+                        className: 'whitespace-nowrap',
                     },
                     {
                         id: 'due',
                         header: t('monitor.heartbeats.due'),
                         cell: (heartbeat) => heartbeat.due_at && moment(locale, heartbeat.due_at),
                         showFrom: 'md',
+                        className: 'whitespace-nowrap',
                     },
                     {
                         id: 'forget',
