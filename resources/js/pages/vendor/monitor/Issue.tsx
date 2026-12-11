@@ -11,7 +11,7 @@ import { count, moment } from '../../../vendor/monitor/format';
 import { MonitorTabs, PageHeader, Section, Stat } from '../../../vendor/monitor/frame';
 import { isLapse, issueTitle, useTranslation } from '../../../vendor/monitor/i18n';
 
-export default function Issue({ issue, place, state, hours, resolution, links }: PageProps<'vendor/monitor/Issue'>) {
+export default function Issue({ issue, place, state, hours, resolution, tabs }: PageProps<'vendor/monitor/Issue'>) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const [processing, setProcessing] = useState(false);
@@ -22,12 +22,12 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
     useEffect(() => {
         setLayoutProps({
             breadcrumbs: [
-                { title: t('monitor.title'), href: links.overview },
-                { title: t('monitor.tabs.issues'), href: links.issues },
+                { title: t('monitor.title'), href: tabs.overview },
+                { title: t('monitor.tabs.issues'), href: tabs.issues },
                 { title, href: url },
             ],
         });
-    }, [t, title, url, links.overview, links.issues]);
+    }, [t, title, url, tabs.overview, tabs.issues]);
 
     const change = () => {
         const options = {
@@ -58,7 +58,7 @@ export default function Issue({ issue, place, state, hours, resolution, links }:
                     </>
                 }
             />
-            <MonitorTabs links={links} current="issues" />
+            <MonitorTabs tabs={tabs} current="issues" />
 
             {state.status === 'resolved' && (
                 <p className="text-sm text-muted-foreground">

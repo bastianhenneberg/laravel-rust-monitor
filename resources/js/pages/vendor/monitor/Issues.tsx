@@ -8,7 +8,7 @@ import { withQuery } from '../../../vendor/monitor/format';
 import { Choice, MonitorTabs, PageHeader } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
 
-export default function Issues({ issues, pages, query, statuses, kinds, links }: PageProps<'vendor/monitor/Issues'>) {
+export default function Issues({ issues, pages, query, statuses, kinds, tabs }: PageProps<'vendor/monitor/Issues'>) {
     const { t } = useTranslation();
     const { url } = usePage();
     const title = t('monitor.tabs.issues');
@@ -16,11 +16,11 @@ export default function Issues({ issues, pages, query, statuses, kinds, links }:
     useEffect(() => {
         setLayoutProps({
             breadcrumbs: [
-                { title: t('monitor.title'), href: links.overview },
+                { title: t('monitor.title'), href: tabs.overview },
                 { title, href: url },
             ],
         });
-    }, [t, title, url, links.overview]);
+    }, [t, title, url, tabs.overview]);
 
     return (
         <div className="grid grid-cols-1 gap-6">
@@ -32,11 +32,11 @@ export default function Issues({ issues, pages, query, statuses, kinds, links }:
                         label={t('monitor.statuses.label')}
                         options={statuses.map((status) => ({ value: status, label: t(`monitor.statuses.${status}`) }))}
                         chosen={query.status}
-                        href={(status) => withQuery(links.issues, { status, kind: query.kind })}
+                        href={(status) => withQuery(tabs.issues, { status, kind: query.kind })}
                     />
                 }
             />
-            <MonitorTabs links={links} current="issues" />
+            <MonitorTabs tabs={tabs} current="issues" />
             <IssueTable
                 id="monitor-issues"
                 label={title}

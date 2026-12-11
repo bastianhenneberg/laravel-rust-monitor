@@ -5,7 +5,7 @@ import Jobs from '../../pages/vendor/monitor/Jobs';
 import Queries from '../../pages/vendor/monitor/Queries';
 import Routes from '../../pages/vendor/monitor/Routes';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, issue, links, path, timing, Ui } from '../ui';
+import { inLocale, issue, tabs, path, timing, Ui } from '../ui';
 
 const query = { period: 'week', sort: 'p99', direction: 'desc' } as const;
 
@@ -16,7 +16,7 @@ describe.each(['de', 'en'])('Reports (%s)', (locale) => {
         inLocale(locale);
         render(
             <Ui>
-                <Routes routes={[timing]} query={query} links={links} />
+                <Routes routes={[timing]} query={query} tabs={tabs} />
             </Ui>,
         );
 
@@ -34,7 +34,7 @@ describe.each(['de', 'en'])('Reports (%s)', (locale) => {
         inLocale(locale);
         render(
             <Ui>
-                <Routes routes={[]} query={{ ...query, period: 'day' }} links={links} />
+                <Routes routes={[]} query={{ ...query, period: 'day' }} tabs={tabs} />
             </Ui>,
         );
 
@@ -59,7 +59,7 @@ describe.each(['de', 'en'])('Reports (%s)', (locale) => {
                         },
                     ]}
                     query={query}
-                    links={links}
+                    tabs={tabs}
                 />
             </Ui>,
         );
@@ -78,7 +78,7 @@ describe.each(['de', 'en'])('Reports (%s)', (locale) => {
                     jobs={[]}
                     failing={[{ ...issue, kind: 'job', place: 'SendInvoice', href: '/admin/monitor/issues/9' }]}
                     query={query}
-                    links={links}
+                    tabs={tabs}
                 />
             </Ui>,
         );

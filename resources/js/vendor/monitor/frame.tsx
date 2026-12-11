@@ -34,14 +34,14 @@ const TABS = ['overview', 'issues', 'routes', 'queries', 'jobs', 'heartbeats'] a
 
 export type MonitorTab = (typeof TABS)[number];
 
-export function MonitorTabs({ links, current }: { links: MonitorLinks; current: MonitorTab }) {
+export function MonitorTabs({ tabs, current }: { tabs: MonitorLinks; current: MonitorTab }) {
     const { t } = useTranslation();
 
     return (
         <nav aria-label={t('monitor.tabs.label')} className="flex flex-wrap gap-1 border-b pb-2">
             {TABS.map((tab) => (
                 <Button key={tab} variant={tab === current ? 'secondary' : 'ghost'} size="sm" asChild>
-                    <Link href={links[tab]} aria-current={tab === current ? 'page' : undefined}>
+                    <Link href={tabs[tab]} aria-current={tab === current ? 'page' : undefined}>
                         {t(`monitor.tabs.${tab}`)}
                     </Link>
                 </Button>

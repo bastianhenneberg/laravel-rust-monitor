@@ -3,6 +3,15 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.6.1 – Unreleased
+
+### Fixed
+
+- The pages send their tabs as `tabs`, not `links`. Inertia lays a page's props over the shared ones, so an application
+  that shares `links` with every page, for its layout, lost them on the monitor's pages: its links to the profile and to
+  sign out went to the page itself, and signing out left the person signed in. Run `laravel monitor:ui` to take the
+  pages anew.
+
 ## 0.6.0 – 2026-12-11
 
 The pages' props are typed in Rust: each page is a struct the application's `wayfinder:generate` writes as TypeScript,

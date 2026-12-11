@@ -10,7 +10,7 @@ import { MonitorTabs, PageHeader } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
 import { useDataTable } from '../../../vendor/monitor/ui';
 
-export default function Heartbeats({ heartbeats, links }: PageProps<'vendor/monitor/Heartbeats'>) {
+export default function Heartbeats({ heartbeats, tabs }: PageProps<'vendor/monitor/Heartbeats'>) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const DataTable = useDataTable();
@@ -20,11 +20,11 @@ export default function Heartbeats({ heartbeats, links }: PageProps<'vendor/moni
     useEffect(() => {
         setLayoutProps({
             breadcrumbs: [
-                { title: t('monitor.title'), href: links.overview },
+                { title: t('monitor.title'), href: tabs.overview },
                 { title, href: url },
             ],
         });
-    }, [t, title, url, links.overview]);
+    }, [t, title, url, tabs.overview]);
 
     const when = (at: string | null) => (at ? moment(locale, at) : t('monitor.heartbeats.never'));
     const isDefaultQueue = (heartbeat: MonitorListedHeartbeat) =>
@@ -58,7 +58,7 @@ export default function Heartbeats({ heartbeats, links }: PageProps<'vendor/moni
     return (
         <div className="grid grid-cols-1 gap-6">
             <PageHeader title={title} description={t('monitor.heartbeats.hint')} />
-            <MonitorTabs links={links} current="heartbeats" />
+            <MonitorTabs tabs={tabs} current="heartbeats" />
             <DataTable
                 id="monitor-heartbeats"
                 label={title}

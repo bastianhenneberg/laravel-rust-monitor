@@ -8,7 +8,7 @@ import { type MonitorListedHeartbeat } from '@/wayfinder/pages';
 import Heartbeats from '../../pages/vendor/monitor/Heartbeats';
 import { moment } from '../../vendor/monitor/format';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, links, Ui } from '../ui';
+import { inLocale, tabs, Ui } from '../ui';
 
 // The router's method, as setup.ts watches it.
 const remove = vi.spyOn(router, 'delete');
@@ -58,7 +58,7 @@ describe.each(['de', 'en'])('Heartbeats (%s)', (locale) => {
         inLocale(locale);
         render(
             <Ui>
-                <Heartbeats heartbeats={heartbeats} links={links} />
+                <Heartbeats heartbeats={heartbeats} tabs={tabs} />
             </Ui>,
         );
     }

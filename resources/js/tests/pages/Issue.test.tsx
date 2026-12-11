@@ -7,7 +7,7 @@ import { type MonitorIssue } from '@/wayfinder/pages';
 
 import Issue from '../../pages/vendor/monitor/Issue';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, issue, links, path, Ui } from '../ui';
+import { inLocale, issue, tabs, path, Ui } from '../ui';
 
 // The router's methods, as setup.ts watches them.
 const post = vi.spyOn(router, 'post');
@@ -37,7 +37,7 @@ describe.each(['de', 'en'])('Issue (%s)', (locale) => {
                         { hour: hour(400), count: 9 },
                     ]}
                     resolution="/admin/monitor/issues/7/resolution"
-                    links={links}
+                    tabs={tabs}
                 />
             </Ui>,
         );

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import Overview from '../../pages/vendor/monitor/Overview';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, links, path, timing, Ui } from '../ui';
+import { inLocale, tabs, path, timing, Ui } from '../ui';
 
 describe.each(['de', 'en'])('Overview (%s)', (locale) => {
     const t = (key: MessageKey) => messages[locale][key];
@@ -23,7 +23,7 @@ describe.each(['de', 'en'])('Overview (%s)', (locale) => {
                         slowest: requests ? [timing] : [],
                         late_heartbeats,
                     }}
-                    links={links}
+                    tabs={tabs}
                 />
             </Ui>,
         );

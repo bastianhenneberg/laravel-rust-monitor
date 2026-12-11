@@ -43,12 +43,12 @@ async fn the_front_page_shows_the_figures_and_links_its_parts(app: Application) 
         .equals("overview.requests", 2)
         .equals("overview.slowest.0.name", "GET /orders/{order}")
         .equals("overview.late_heartbeats", 1)
-        .satisfies("links.overview", |link: String| link.ends_with("/admin/monitor"))
-        .satisfies("links.issues", |link: String| link.ends_with("/admin/monitor/issues"))
-        .satisfies("links.routes", |link: String| link.ends_with("/admin/monitor/routes"))
-        .satisfies("links.queries", |link: String| link.ends_with("/admin/monitor/queries"))
-        .satisfies("links.jobs", |link: String| link.ends_with("/admin/monitor/jobs"))
-        .satisfies("links.heartbeats", |link: String| {
+        .satisfies("tabs.overview", |link: String| link.ends_with("/admin/monitor"))
+        .satisfies("tabs.issues", |link: String| link.ends_with("/admin/monitor/issues"))
+        .satisfies("tabs.routes", |link: String| link.ends_with("/admin/monitor/routes"))
+        .satisfies("tabs.queries", |link: String| link.ends_with("/admin/monitor/queries"))
+        .satisfies("tabs.jobs", |link: String| link.ends_with("/admin/monitor/jobs"))
+        .satisfies("tabs.heartbeats", |link: String| {
             link.ends_with("/admin/monitor/heartbeats")
         });
 

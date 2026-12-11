@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 
 import Issues from '../../pages/vendor/monitor/Issues';
 import { type MessageKey, messages } from '../../vendor/monitor/i18n';
-import { inLocale, issue, links, path, Ui } from '../ui';
+import { inLocale, issue, tabs, path, Ui } from '../ui';
 
 describe.each(['de', 'en'])('Issues (%s)', (locale) => {
     const t = (key: MessageKey) => messages[locale][key];
@@ -34,7 +34,7 @@ describe.each(['de', 'en'])('Issues (%s)', (locale) => {
                     query={{ status: 'open', kind: 'job' }}
                     statuses={['open', 'resolved', 'all']}
                     kinds={['request', 'job', 'task']}
-                    links={links}
+                    tabs={tabs}
                 />
             </Ui>,
         );

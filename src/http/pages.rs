@@ -12,7 +12,8 @@ use crate::issue::{self, Issue, IssueKind, IssueState, IssueStatus};
 use crate::report::{self, Direction, Period, ReportFilter, TimingSort};
 use crate::viewer::MonitorViewer;
 
-/// The monitor's pages, for the tabs between them.
+/// The monitor's pages, for the tabs between them. A page sends them as `tabs`: an application shares `links`
+/// with every page for its layout, and a page's prop of the same name would take its place.
 #[derive(Serialize, TS)]
 #[ts(rename = "MonitorLinks")]
 pub(super) struct Links {
@@ -103,8 +104,8 @@ impl Pages {
 pub(super) struct OverviewPage {
     /// The figures of the period asked for.
     pub(super) overview: report::Overview,
-    /// The tabs to the other pages.
-    pub(super) links: Links,
+    /// The tabs to the monitor's pages.
+    pub(super) tabs: Links,
 }
 
 /// The error groups.
@@ -121,8 +122,8 @@ pub(super) struct IssuesPage {
     pub(super) statuses: [IssueStatus; 3],
     /// The kinds to choose from.
     pub(super) kinds: [IssueKind; 3],
-    /// The tabs to the other pages.
-    pub(super) links: Links,
+    /// The tabs to the monitor's pages.
+    pub(super) tabs: Links,
 }
 
 /// What the list of error groups was asked for.
@@ -147,8 +148,8 @@ pub(super) struct IssuePage {
     pub(super) hours: Vec<issue::IssueHour>,
     /// Where the group is resolved, with `POST`, and opened again, with `DELETE`.
     pub(super) resolution: String,
-    /// The tabs to the other pages.
-    pub(super) links: Links,
+    /// The tabs to the monitor's pages.
+    pub(super) tabs: Links,
 }
 
 /// The routes with their percentiles.
@@ -159,8 +160,8 @@ pub(super) struct RoutesPage {
     pub(super) routes: Vec<report::TimingSummary>,
     /// What the report was asked for.
     pub(super) query: ReportAsked,
-    /// The tabs to the other pages.
-    pub(super) links: Links,
+    /// The tabs to the monitor's pages.
+    pub(super) tabs: Links,
 }
 
 /// The slow queries.
@@ -171,8 +172,8 @@ pub(super) struct QueriesPage {
     pub(super) queries: Vec<report::QuerySummary>,
     /// What the report was asked for.
     pub(super) query: ReportAsked,
-    /// The tabs to the other pages.
-    pub(super) links: Links,
+    /// The tabs to the monitor's pages.
+    pub(super) tabs: Links,
 }
 
 /// The jobs with their percentiles, and the groups of failed jobs.
@@ -185,8 +186,8 @@ pub(super) struct JobsPage {
     pub(super) failing: Vec<Listed>,
     /// What the report was asked for.
     pub(super) query: ReportAsked,
-    /// The tabs to the other pages.
-    pub(super) links: Links,
+    /// The tabs to the monitor's pages.
+    pub(super) tabs: Links,
 }
 
 /// The signs of life of the scheduler, the watched queues and the scheduled tasks.
@@ -195,8 +196,8 @@ pub(super) struct JobsPage {
 pub(super) struct HeartbeatsPage {
     /// The scheduler first, then the queues and the tasks, each by name.
     pub(super) heartbeats: Vec<ListedHeartbeat>,
-    /// The tabs to the other pages.
-    pub(super) links: Links,
+    /// The tabs to the monitor's pages.
+    pub(super) tabs: Links,
 }
 
 /// A sign of life in the list, with where it is no longer watched, with `DELETE`, where that stops watching it.

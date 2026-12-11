@@ -8,7 +8,7 @@ import { count, duration, percent, withQuery } from '../../../vendor/monitor/for
 import { MonitorTabs, PageHeader, PeriodChoice, Section, Stat } from '../../../vendor/monitor/frame';
 import { useTranslation } from '../../../vendor/monitor/i18n';
 
-export default function Overview({ overview, links }: PageProps<'vendor/monitor/Overview'>) {
+export default function Overview({ overview, tabs }: PageProps<'vendor/monitor/Overview'>) {
     const { t, locale } = useTranslation();
     const { url } = usePage();
     const title = t('monitor.title');
@@ -23,10 +23,10 @@ export default function Overview({ overview, links }: PageProps<'vendor/monitor/
                 title={title}
                 description={t('monitor.description')}
                 actions={
-                    <PeriodChoice chosen={overview.period} href={(period) => withQuery(links.overview, { period })} />
+                    <PeriodChoice chosen={overview.period} href={(period) => withQuery(tabs.overview, { period })} />
                 }
             />
-            <MonitorTabs links={links} current="overview" />
+            <MonitorTabs tabs={tabs} current="overview" />
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
                 <Stat label={t('monitor.overview.open_issues')} value={count(locale, overview.open_issues)} />

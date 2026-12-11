@@ -72,7 +72,7 @@ export function inLocale(locale: string) {
     >);
 }
 
-export const links = {
+export const tabs = {
     overview: '/admin/monitor',
     issues: '/admin/monitor/issues',
     routes: '/admin/monitor/routes',

@@ -9,7 +9,7 @@ import { MonitorTabs, PageHeader, PeriodChoice } from '../../../vendor/monitor/f
 import { useTranslation } from '../../../vendor/monitor/i18n';
 import { useDataTable } from '../../../vendor/monitor/ui';
 
-export default function Queries({ queries, query, links }: PageProps<'vendor/monitor/Queries'>) {
+export default function Queries({ queries, query, tabs }: PageProps<'vendor/monitor/Queries'>) {
     const { t, locale } = useTranslation();
     const DataTable = useDataTable();
     const { url } = usePage();
@@ -18,20 +18,20 @@ export default function Queries({ queries, query, links }: PageProps<'vendor/mon
     useEffect(() => {
         setLayoutProps({
             breadcrumbs: [
-                { title: t('monitor.title'), href: links.overview },
+                { title: t('monitor.title'), href: tabs.overview },
                 { title, href: url },
             ],
         });
-    }, [t, title, url, links.overview]);
+    }, [t, title, url, tabs.overview]);
 
     return (
         <div className="grid grid-cols-1 gap-6">
             <PageHeader
                 title={title}
                 description={t('monitor.queries.hint')}
-                actions={<PeriodChoice chosen={query.period} href={(period) => withQuery(links.queries, { period })} />}
+                actions={<PeriodChoice chosen={query.period} href={(period) => withQuery(tabs.queries, { period })} />}
             />
-            <MonitorTabs links={links} current="queries" />
+            <MonitorTabs tabs={tabs} current="queries" />
             <DataTable
                 id="monitor-queries"
                 label={title}

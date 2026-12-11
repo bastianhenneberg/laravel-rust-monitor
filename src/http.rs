@@ -63,7 +63,7 @@ pub async fn overview<U: MonitorViewer>(
     if !request.wants_json() {
         let page = OverviewPage {
             overview,
-            links: Links::of::<U>()?,
+            tabs: Links::of::<U>()?,
         };
         return Ok(page.render().into_response());
     }
@@ -95,7 +95,7 @@ pub async fn issues<U: MonitorViewer>(
             },
             statuses: [IssueStatus::Open, IssueStatus::Resolved, IssueStatus::All],
             kinds: [IssueKind::Request, IssueKind::Job, IssueKind::Task],
-            links: Links::of::<U>()?,
+            tabs: Links::of::<U>()?,
         };
         return Ok(page.render().into_response());
     }
@@ -123,7 +123,7 @@ pub async fn issue<U: MonitorViewer>(
             issue: detail.issue,
             state: detail.state,
             hours: detail.hours,
-            links: Links::of::<U>()?,
+            tabs: Links::of::<U>()?,
         };
         return Ok(page.render().into_response());
     }
@@ -176,7 +176,7 @@ pub async fn routes<U: MonitorViewer>(
         let page = RoutesPage {
             routes,
             query: ReportAsked::from(&filter),
-            links: Links::of::<U>()?,
+            tabs: Links::of::<U>()?,
         };
         return Ok(page.render().into_response());
     }
@@ -201,7 +201,7 @@ pub async fn queries<U: MonitorViewer>(
         let page = QueriesPage {
             queries,
             query: ReportAsked::from(&filter),
-            links: Links::of::<U>()?,
+            tabs: Links::of::<U>()?,
         };
         return Ok(page.render().into_response());
     }
@@ -227,7 +227,7 @@ pub async fn jobs<U: MonitorViewer>(
             jobs: report.jobs,
             failing: listed::<U>(report.failing)?,
             query: ReportAsked::from(&filter),
-            links: Links::of::<U>()?,
+            tabs: Links::of::<U>()?,
         };
         return Ok(page.render().into_response());
     }
@@ -258,7 +258,7 @@ pub async fn heartbeats<U: MonitorViewer>(viewer: Authenticated<U>, request: Req
                     })
                 })
                 .collect::<laravel::Result<_>>()?,
-            links: Links::of::<U>()?,
+            tabs: Links::of::<U>()?,
         };
         return Ok(page.render().into_response());
     }
