@@ -16,11 +16,17 @@ use crate::viewer::MonitorViewer;
 #[derive(Serialize, TS)]
 #[ts(rename = "MonitorLinks")]
 pub(super) struct Links {
+    /// The front page with the figures of a period.
     overview: String,
+    /// The error groups.
     issues: String,
+    /// The routes with their percentiles.
     routes: String,
+    /// The slow queries.
     queries: String,
+    /// The jobs with their percentiles.
     jobs: String,
+    /// The signs of life.
     heartbeats: String,
 }
 
@@ -66,10 +72,15 @@ pub(super) fn listed<U: MonitorViewer>(issues: Vec<Issue>) -> laravel::Result<Ve
 #[derive(Serialize, TS)]
 #[ts(rename = "MonitorPages")]
 pub(super) struct Pages {
+    /// The page shown, counted from 1.
     current: u64,
+    /// The last page, 1 for an empty list.
     last: u64,
+    /// How many entries the list has on all its pages.
     total: u64,
+    /// The page before, none on the first.
     previous: Option<String>,
+    /// The page after, none on the last.
     next: Option<String>,
 }
 
@@ -90,7 +101,9 @@ impl Pages {
 #[derive(Page)]
 #[page("vendor/monitor/Overview")]
 pub(super) struct OverviewPage {
+    /// The figures of the period asked for.
     pub(super) overview: report::Overview,
+    /// The tabs to the other pages.
     pub(super) links: Links,
 }
 
@@ -98,7 +111,9 @@ pub(super) struct OverviewPage {
 #[derive(Page)]
 #[page("vendor/monitor/Issues")]
 pub(super) struct IssuesPage {
+    /// The groups on this page, those that failed last first.
     pub(super) issues: Vec<Listed>,
+    /// Where this page is in the list.
     pub(super) pages: Pages,
     /// What the list was asked for, with the default filled in.
     pub(super) query: IssuesAsked,
@@ -106,6 +121,7 @@ pub(super) struct IssuesPage {
     pub(super) statuses: [IssueStatus; 3],
     /// The kinds to choose from.
     pub(super) kinds: [IssueKind; 3],
+    /// The tabs to the other pages.
     pub(super) links: Links,
 }
 
@@ -113,7 +129,9 @@ pub(super) struct IssuesPage {
 #[derive(Serialize, TS)]
 #[ts(rename = "MonitorIssuesQuery")]
 pub(super) struct IssuesAsked {
+    /// The status the groups are filtered by.
     pub(super) status: IssueStatus,
+    /// The kind the groups are filtered by, none for all kinds.
     pub(super) kind: Option<IssueKind>,
 }
 
@@ -129,6 +147,7 @@ pub(super) struct IssuePage {
     pub(super) hours: Vec<issue::IssueHour>,
     /// Where the group is resolved, with `POST`, and opened again, with `DELETE`.
     pub(super) resolution: String,
+    /// The tabs to the other pages.
     pub(super) links: Links,
 }
 
@@ -136,8 +155,11 @@ pub(super) struct IssuePage {
 #[derive(Page)]
 #[page("vendor/monitor/Routes")]
 pub(super) struct RoutesPage {
+    /// The routes within the period, sorted as asked, at most 50.
     pub(super) routes: Vec<report::TimingSummary>,
+    /// What the report was asked for.
     pub(super) query: ReportAsked,
+    /// The tabs to the other pages.
     pub(super) links: Links,
 }
 
@@ -145,8 +167,11 @@ pub(super) struct RoutesPage {
 #[derive(Page)]
 #[page("vendor/monitor/Queries")]
 pub(super) struct QueriesPage {
+    /// The slow queries within the period, those that took longest altogether first, at most 50.
     pub(super) queries: Vec<report::QuerySummary>,
+    /// What the report was asked for.
     pub(super) query: ReportAsked,
+    /// The tabs to the other pages.
     pub(super) links: Links,
 }
 
@@ -154,10 +179,13 @@ pub(super) struct QueriesPage {
 #[derive(Page)]
 #[page("vendor/monitor/Jobs")]
 pub(super) struct JobsPage {
+    /// The jobs within the period, sorted as asked, at most 50.
     pub(super) jobs: Vec<report::TimingSummary>,
     /// Open error groups of jobs, those that failed last first.
     pub(super) failing: Vec<Listed>,
+    /// What the report was asked for.
     pub(super) query: ReportAsked,
+    /// The tabs to the other pages.
     pub(super) links: Links,
 }
 
@@ -165,7 +193,9 @@ pub(super) struct JobsPage {
 #[derive(Page)]
 #[page("vendor/monitor/Heartbeats")]
 pub(super) struct HeartbeatsPage {
+    /// The scheduler first, then the queues and the tasks, each by name.
     pub(super) heartbeats: Vec<ListedHeartbeat>,
+    /// The tabs to the other pages.
     pub(super) links: Links,
 }
 
@@ -183,8 +213,11 @@ pub(super) struct ListedHeartbeat {
 #[derive(Serialize, TS)]
 #[ts(rename = "MonitorReportQuery")]
 pub(super) struct ReportAsked {
+    /// The period the figures cover.
     period: Period,
+    /// The figure the list is sorted by.
     sort: TimingSort,
+    /// Which way it is sorted.
     direction: Direction,
 }
 

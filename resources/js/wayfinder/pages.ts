@@ -95,12 +95,44 @@ export type MonitorIssueStatus = "open" | "resolved" | "all";
 /**
  * What the list of error groups was asked for.
  */
-export type MonitorIssuesQuery = { status: MonitorIssueStatus, kind: MonitorIssueKind | null, };
+export type MonitorIssuesQuery = { 
+/**
+ * The status the groups are filtered by.
+ */
+status: MonitorIssueStatus, 
+/**
+ * The kind the groups are filtered by, none for all kinds.
+ */
+kind: MonitorIssueKind | null, };
 
 /**
  * The monitor's pages, for the tabs between them.
  */
-export type MonitorLinks = { overview: string, issues: string, routes: string, queries: string, jobs: string, heartbeats: string, };
+export type MonitorLinks = { 
+/**
+ * The front page with the figures of a period.
+ */
+overview: string, 
+/**
+ * The error groups.
+ */
+issues: string, 
+/**
+ * The routes with their percentiles.
+ */
+routes: string, 
+/**
+ * The slow queries.
+ */
+queries: string, 
+/**
+ * The jobs with their percentiles.
+ */
+jobs: string, 
+/**
+ * The signs of life.
+ */
+heartbeats: string, };
 
 /**
  * A sign of life in the list, with where it is no longer watched, with `DELETE`, where that stops watching it.
@@ -251,7 +283,27 @@ late_heartbeats: number, };
 /**
  * One page of a list, with the links to its neighbours.
  */
-export type MonitorPages = { current: number, last: number, total: number, previous: string | null, next: string | null, };
+export type MonitorPages = { 
+/**
+ * The page shown, counted from 1.
+ */
+current: number, 
+/**
+ * The last page, 1 for an empty list.
+ */
+last: number, 
+/**
+ * How many entries the list has on all its pages.
+ */
+total: number, 
+/**
+ * The page before, none on the first.
+ */
+previous: string | null, 
+/**
+ * The page after, none on the last.
+ */
+next: string | null, };
 
 /**
  * How far back a report looks.
@@ -261,7 +313,19 @@ export type MonitorPeriod = "hour" | "day" | "week";
 /**
  * What a report was asked for, with the defaults filled in.
  */
-export type MonitorReportQuery = { period: MonitorPeriod, sort: MonitorTimingSort, direction: MonitorDirection, };
+export type MonitorReportQuery = { 
+/**
+ * The period the figures cover.
+ */
+period: MonitorPeriod, 
+/**
+ * The figure the list is sorted by.
+ */
+sort: MonitorTimingSort, 
+/**
+ * Which way it is sorted.
+ */
+direction: MonitorDirection, };
 
 /**
  * A slow query over a period, by its shape.
@@ -336,7 +400,9 @@ export type MonitorTimingSort = "p95" | "p99" | "count" | "failures";
 
 /** The signs of life of the scheduler, the watched queues and the scheduled tasks. */
 export type VendorMonitorHeartbeats = {
+    /** The scheduler first, then the queues and the tasks, each by name. */
     heartbeats: Array<MonitorListedHeartbeat>;
+    /** The tabs to the other pages. */
     links: MonitorLinks;
 };
 
@@ -350,12 +416,15 @@ export type VendorMonitorIssue = {
     hours: Array<MonitorIssueHour>;
     /** Where the group is resolved, with `POST`, and opened again, with `DELETE`. */
     resolution: string;
+    /** The tabs to the other pages. */
     links: MonitorLinks;
 };
 
 /** The error groups. */
 export type VendorMonitorIssues = {
+    /** The groups on this page, those that failed last first. */
     issues: Array<MonitorListedIssue>;
+    /** Where this page is in the list. */
     pages: MonitorPages;
     /** What the list was asked for, with the default filled in. */
     query: MonitorIssuesQuery;
@@ -363,35 +432,47 @@ export type VendorMonitorIssues = {
     statuses: [MonitorIssueStatus, MonitorIssueStatus, MonitorIssueStatus];
     /** The kinds to choose from. */
     kinds: [MonitorIssueKind, MonitorIssueKind, MonitorIssueKind];
+    /** The tabs to the other pages. */
     links: MonitorLinks;
 };
 
 /** The jobs with their percentiles, and the groups of failed jobs. */
 export type VendorMonitorJobs = {
+    /** The jobs within the period, sorted as asked, at most 50. */
     jobs: Array<MonitorTiming>;
     /** Open error groups of jobs, those that failed last first. */
     failing: Array<MonitorListedIssue>;
+    /** What the report was asked for. */
     query: MonitorReportQuery;
+    /** The tabs to the other pages. */
     links: MonitorLinks;
 };
 
 /** The front page: the figures of a period. */
 export type VendorMonitorOverview = {
+    /** The figures of the period asked for. */
     overview: MonitorOverview;
+    /** The tabs to the other pages. */
     links: MonitorLinks;
 };
 
 /** The slow queries. */
 export type VendorMonitorQueries = {
+    /** The slow queries within the period, those that took longest altogether first, at most 50. */
     queries: Array<MonitorSlowQuery>;
+    /** What the report was asked for. */
     query: MonitorReportQuery;
+    /** The tabs to the other pages. */
     links: MonitorLinks;
 };
 
 /** The routes with their percentiles. */
 export type VendorMonitorRoutes = {
+    /** The routes within the period, sorted as asked, at most 50. */
     routes: Array<MonitorTiming>;
+    /** What the report was asked for. */
     query: MonitorReportQuery;
+    /** The tabs to the other pages. */
     links: MonitorLinks;
 };
 

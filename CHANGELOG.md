@@ -15,8 +15,11 @@ so a page and the handler that renders it can't drift apart unnoticed.
    `laravel monitor:ui`, which writes the pages anew and removes `vendor/monitor/types.ts`, and then
    `laravel wayfinder:generate` for their props in `@/wayfinder/pages`.
 3. Code of your own that imported from `@/vendor/monitor/types` imports the generated types from `@/wayfinder/pages`
-   instead: `Period` is `MonitorPeriod`, `IssueKind` `MonitorIssueKind`, `IssueStatus` `MonitorIssueStatus`, and a
-   sign of life in the list with its `forget` link `MonitorListedHeartbeat`.
+   instead. Renamed: `Period` is `MonitorPeriod`, `TimingSort` `MonitorTimingSort`, `IssueKind` `MonitorIssueKind`,
+   `IssueStatus` `MonitorIssueStatus`, `HeartbeatKind` `MonitorHeartbeatKind`, the direction `'asc' | 'desc'`
+   `MonitorDirection`, and `MonitorHeartbeat`, a sign of life in the list with its `forget` link,
+   `MonitorListedHeartbeat`. `MonitorLinks`, `MonitorTiming`, `MonitorSlowQuery`, `MonitorIssue`, `MonitorListedIssue`
+   and `MonitorReportQuery` keep their names. The constant `DEFAULT_PERIOD` is gone; the default period is `'day'`.
 
 The routes answer the same JSON and send the pages the same props as before.
 
