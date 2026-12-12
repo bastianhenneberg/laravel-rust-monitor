@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use laravel::db::{self, col, values};
+use laravel::http::client;
 use laravel::model::model;
 use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Monitor;
 use crate::events::HeartbeatForgotten;
+use crate::health::Outside;
 use crate::masking;
 use crate::recorder::{Fingerprint, Occurrences, Place};
 use crate::switch;
@@ -35,6 +37,8 @@ pub(crate) const DEFAULT_QUEUE: &str = "default";
 /// What the scheduler is listed as.
 const SCHEDULER: &str = "schedule:run";
 const EVERY_MINUTE: &str = "* * * * *";
+/// How long the ping to a dead man's switch may take: the scheduler waits for it.
+const PING_TIMEOUT: SignedDuration = SignedDuration::from_secs(5);
 /// How often a queue that is reported as stalled gets another job, in case its last one was lost.
 const RESEND_WHILE_MISSED: SignedDuration = SignedDuration::from_hours(1);
 /// How many characters of a task's name are kept, as for the error groups.
@@ -321,7 +325,24 @@ pub(crate) async fn beat() -> laravel::Result<()> {
     for queue in &monitor.recorder.settings().watched_queues {
         send_to(&monitor, queue).await?;
     }
-    check(&monitor).await
+    check(&monitor).await?;
+    ping().await;
+    Ok(())
+}
+
+/// Tells the dead man's switch at `MONITOR_PING_URL` that the application is alive, after a beat that went through: a
+/// beat that failed, or an application that stopped, sends none, and the switch raises the alarm. A ping that fails is
+/// logged without its URL, which holds the switch's key; the switch's alarm is its report.
+async fn ping() {
+    let config = laravel::config::config();
+    let Some(url) = config.section::<Outside>().ping_url() else {
+        return;
+    };
+    match client::get(url).timeout(PING_TIMEOUT).await {
+        Ok(response) if response.successful() => {}
+        Ok(response) => tracing::warn!(status = response.status().as_u16(), "MONITOR_PING_URL refused the ping"),
+        Err(_) => tracing::warn!("The ping didn't reach MONITOR_PING_URL"),
+    }
 }
 
 /// Sends `queue` the job its worker answers, unless the last one is still waiting within the grace period: a stopped

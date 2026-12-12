@@ -13,8 +13,10 @@ use laravel::http::{Middleware, Next};
 #[cfg(feature = "ui")]
 use laravel::inertia;
 use laravel::prelude::*;
+use laravel_rust_support::{same_hash, sha256_hex};
 use serde::Serialize;
 
+use crate::health::{self, Outside, Status};
 use crate::heartbeat;
 use crate::issue::{self, IssueFilter};
 #[cfg(feature = "ui")]
@@ -46,6 +48,37 @@ impl<U: MonitorViewer> Middleware for MayMonitor<U> {
         allowed(&viewer).await?;
         Ok(next.run(request).await)
     }
+}
+
+/// The health endpoint: the application's health for a checker outside it, such as an uptime service.
+///
+/// It answers `application/health+json` (draft-inadarei-api-health-check): `200` while it passes or warns, `503` when
+/// it fails. Mount it where the application chooses, outside the monitor's pages, as a checker has no session:
+///
+/// ```ignore
+/// routing.api(|route| {
+///     route.get("/health", laravel_rust_monitor::http::health);
+/// });
+/// ```
+///
+/// It is closed, answering `404`, until `MONITOR_HEALTH_TOKEN` is set, and then to every request that doesn't send that
+/// key as its bearer token. It answers whether the monitor is switched on or off.
+///
+/// # Errors
+///
+/// `404` while it is closed to the request; when reading the monitor's tables fails.
+pub async fn health(request: Request) -> laravel::Result<Response> {
+    let config = laravel::config::config();
+    let key = config.section::<Outside>().health_token().or_abort(404)?;
+    let given = request.bearer_token().or_abort(404)?;
+    let is_key = same_hash(&sha256_hex(key), &sha256_hex(given));
+    laravel::abort_unless(is_key, 404)?;
+    let report = health::report().await?;
+    let status = if report.status == Status::Fail { 503 } else { 200 };
+    Ok(Json(report).with_status(status).with_headers([
+        ("content-type", "application/health+json"),
+        ("cache-control", "no-store"),
+    ]))
 }
 
 /// `GET /monitor`: the front page.

@@ -3,6 +3,17 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.8.0 – unreleased
+
+### Added
+
+- A dead man's switch: with `MONITOR_PING_URL` set, `monitor:heartbeat` calls that URL each minute after a beat that
+  went through, so a service such as Healthchecks.io raises the alarm when the whole application stops, which nobody
+  inside it can report.
+- A health endpoint for checkers outside the application, `laravel_rust_monitor::http::health`: the application's
+  health as `application/health+json` (draft-inadarei-api-health-check), `503` when it fails. It is closed, answering
+  `404`, until `MONITOR_HEALTH_TOKEN` is set, and then answers only that key as a bearer token.
+
 ## 0.7.0 – 2026-12-12
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.7. A minor release although nothing else changes: the tools take

@@ -227,6 +227,22 @@ Each tool asks `may_monitor` before it reads its arguments and answers "not foun
 
 `laravel_rust_monitor::snapshot(since)` returns a typed `HealthSnapshot`: whether the database answers and how fast, the jobs waiting and how long the oldest has waited, the failed jobs kept, the process's uptime, the free and total space of the disk under `storage` (on Unix; none elsewhere), the [signs of life](#signs-of-life), and the error groups and slow queries since `since`. It asks nobody's permission, so it is for your own code, such as a job that reports the application's health to a monitoring service every few minutes. Move `since` on only after the report went through, and nothing is lost when one fails.
 
+## Checks from outside
+
+What the monitor watches from inside can't report that the whole application stopped. Two things let a service outside it notice, each off until its variable is set:
+
+- **A dead man's switch.** With `MONITOR_PING_URL` set, such as the ping URL of a check at Healthchecks.io, Cronitor or Better Stack, `monitor:heartbeat` calls it with a `GET` each minute after it went through: the scheduler ran, the database answered and the signs of life were checked. A beat that failed sends none, nor does a monitor that is [switched off](#6-switch-it-on), so pause the check there too. When the pings stop, because the scheduler, the database or the whole server did, the service raises the alarm. A ping may take 5 seconds, and one that fails is logged without its URL, which holds the check's key.
+- **A health endpoint.** `laravel_rust_monitor::http::health` answers the application's health as `application/health+json`, in the format of [draft-inadarei-api-health-check](https://datatracker.ietf.org/doc/draft-inadarei-api-health-check/): `fail` and `503` when the database doesn't answer or the scheduler or a watched queue is late, `warn` and `200` when a scheduled task is late or the disk is at least 90 % full, else `pass` and `200`, with a check for each (`database:responseTime`, `jobs:waiting`, `jobs:failed`, `disk:utilization`, `scheduler:lastSeen`, `queue:lastSeen`, `task:lastSeen`) and `Cache-Control: no-store`. It costs five queries. Mount it among the API routes, as a checker has no session, and leave it out of the slow pages:
+
+  ```rust
+  routing.api(|route| {
+      route.get("/health", laravel_rust_monitor::http::health);
+  });
+  // MonitorServiceProvider::<User>::new().ignore_route("/api/health")
+  ```
+
+  It is closed, answering `404` as a path that doesn't exist, until `MONITOR_HEALTH_TOKEN` is set, and then to every request that doesn't send that key as its bearer token (`Authorization: Bearer …`), compared in constant time. Give it a long random key, such as `openssl rand -hex 32`. It answers whether the monitor is switched on or off. An open `/up` that only says the server answers, as Laravel's, is a one-line route of your own.
+
 ## Console
 
 | Command | What it does |
@@ -246,7 +262,7 @@ After `cargo update`, run `laravel monitor:ui` with `ui`, so the pages in `resou
 
 - **Only errors with a place to count them.** Errors in a request, a job or a scheduled task are counted. Errors in a console command or a tick are not; neither are those of requests outside the `web` and `api` middleware groups or in global middleware, which have no route yet.
 - **Scheduled tasks are written after they run.** The scheduler runs no ticks: the monitor reads the switch before each task and writes after it, so a task's failure and its slow queries arrive right after the task.
-- **Signs of life need one process that checks.** When the whole application stops, server, workers and scheduler, nobody is left to report it: an outside check of the health snapshot covers that. A task is watched only from its first run on, and a task whose overlap lock is stuck counts as skipped, not as missed; the page shows its last run apart from its last sign of life.
+- **Signs of life need one process that checks.** When the whole application stops, server, workers and scheduler, nobody is left to report it: the [checks from outside](#checks-from-outside) cover that. A task is watched only from its first run on, and a task whose overlap lock is stuck counts as skipped, not as missed; the page shows its last run apart from its last sign of life.
 - **One mail per group, at most.** When queueing a group's mail fails, the group stays without one rather than getting two.
 - **Bounded memory.** Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or 200 new error groups in one write, the rest are logged as a warning.
 - **Whole hours further back.** Beyond the last two hours, a report's period starts at a whole hour, as the hours are compacted.

@@ -66,6 +66,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use laravel::auth::Authenticate;
+use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::db;
 use laravel::event::Event;
@@ -280,6 +281,10 @@ impl<U> MonitorServiceProvider<U> {
 }
 
 impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
+    fn config(&self, config: &mut Config, env: &Env) {
+        config.discover(env!("CARGO_CRATE_NAME"), env);
+    }
+
     fn register(&self, app: &mut Registrar) {
         let monitor = Monitor {
             recorder: Arc::new(Recorder::new(self.settings.clone())),

@@ -227,6 +227,22 @@ Jedes Werkzeug fragt `may_monitor`, bevor es seine Argumente liest, und antworte
 
 `laravel_rust_monitor::snapshot(since)` gibt eine typisierte `HealthSnapshot` zurück: ob die Datenbank antwortet und wie schnell, die wartenden Jobs und wie lange der älteste wartet, die gespeicherten fehlgeschlagenen Jobs, die Laufzeit des Prozesses, den freien und gesamten Platz der Platte unter `storage` (unter Unix; anderswo keinen), die [Lebenszeichen](#lebenszeichen) sowie die Fehlergruppen und langsamen Abfragen seit `since`. Sie fragt niemanden um Erlaubnis und ist darum für deinen eigenen Code gedacht, etwa einen Job, der den Zustand der Anwendung alle paar Minuten an einen Überwachungsdienst meldet. Schieb `since` erst weiter, wenn die Meldung angekommen ist, dann geht nichts verloren, wenn eine scheitert.
 
+## Prüfungen von außen
+
+Was der Monitor von innen beobachtet, kann nicht melden, dass die ganze Anwendung steht. Zwei Dinge lassen das einen Dienst außerhalb bemerken, jedes aus, bis seine Variable gesetzt ist:
+
+- **Ein Totmannschalter.** Ist `MONITOR_PING_URL` gesetzt, etwa die Ping-URL einer Prüfung bei Healthchecks.io, Cronitor oder Better Stack, ruft `monitor:heartbeat` sie jede Minute mit `GET` auf, nachdem er durchgelaufen ist: Der Scheduler lief, die Datenbank antwortete und die Lebenszeichen wurden geprüft. Ein gescheiterter Lauf sendet keinen Ping, ebenso wenig ein [ausgeschalteter](#6-einschalten) Monitor, also pausiere die Prüfung dort mit. Bleiben die Pings aus, weil Scheduler, Datenbank oder der ganze Server stehen, schlägt der Dienst Alarm. Ein Ping darf 5 Sekunden dauern, und einer, der scheitert, wird ohne seine URL protokolliert, denn sie enthält den Schlüssel der Prüfung.
+- **Ein Health-Endpunkt.** `laravel_rust_monitor::http::health` beantwortet den Zustand der Anwendung als `application/health+json` im Format von [draft-inadarei-api-health-check](https://datatracker.ietf.org/doc/draft-inadarei-api-health-check/): `fail` und `503`, wenn die Datenbank nicht antwortet oder der Scheduler oder eine beobachtete Queue zu spät ist, `warn` und `200`, wenn eine geplante Aufgabe zu spät ist oder die Platte zu mindestens 90 % voll, sonst `pass` und `200`, mit einer Prüfung für jedes (`database:responseTime`, `jobs:waiting`, `jobs:failed`, `disk:utilization`, `scheduler:lastSeen`, `queue:lastSeen`, `task:lastSeen`) und `Cache-Control: no-store`. Er kostet fünf Abfragen. Häng ihn unter die API-Routen, denn ein Prüfer hat keine Sitzung, und nimm ihn aus den langsamen Seiten heraus:
+
+  ```rust
+  routing.api(|route| {
+      route.get("/health", laravel_rust_monitor::http::health);
+  });
+  // MonitorServiceProvider::<User>::new().ignore_route("/api/health")
+  ```
+
+  Er ist geschlossen und antwortet `404` wie ein Pfad, den es nicht gibt, bis `MONITOR_HEALTH_TOKEN` gesetzt ist, und danach jeder Anfrage, die diesen Schlüssel nicht als Bearer-Token schickt (`Authorization: Bearer …`), verglichen in konstanter Zeit. Gib ihm einen langen Zufallsschlüssel, etwa `openssl rand -hex 32`. Er antwortet, ob der Monitor ein- oder ausgeschaltet ist. Ein offenes `/up`, das nur sagt, dass der Server antwortet, wie das von Laravel, ist eine eigene Route mit einer Zeile.
+
 ## Konsole
 
 | Befehl | Was er tut |
@@ -246,7 +262,7 @@ Führe nach `cargo update` mit `ui` `laravel monitor:ui` aus, damit die Seiten i
 
 - **Nur Fehler mit einem Ort zum Zählen.** Fehler in einer Anfrage, einem Job oder einer geplanten Aufgabe zählen. Fehler in einem Konsolenbefehl oder einem Tick nicht, ebenso wenig die von Anfragen außerhalb der Middleware-Gruppen `web` und `api` oder in globaler Middleware, die noch keine Route haben.
 - **Geplante Aufgaben werden nach ihrem Lauf geschrieben.** Der Scheduler führt keine Ticks aus: Der Monitor liest den Schalter vor jeder Aufgabe und schreibt danach, so kommen ihr Fehlschlag und ihre langsamen Abfragen direkt nach der Aufgabe an.
-- **Lebenszeichen brauchen einen Prozess, der prüft.** Steht die ganze Anwendung, Server, Worker und Scheduler, bleibt niemand, der es meldet: Das deckt eine Prüfung der Momentaufnahme von außen ab. Eine Aufgabe wird erst ab ihrem ersten Lauf beobachtet, und eine Aufgabe, deren Überlappungssperre hängt, zählt als übersprungen, nicht als verpasst; die Seite zeigt ihren letzten Lauf getrennt vom letzten Lebenszeichen.
+- **Lebenszeichen brauchen einen Prozess, der prüft.** Steht die ganze Anwendung, Server, Worker und Scheduler, bleibt niemand, der es meldet: Das decken die [Prüfungen von außen](#prüfungen-von-außen) ab. Eine Aufgabe wird erst ab ihrem ersten Lauf beobachtet, und eine Aufgabe, deren Überlappungssperre hängt, zählt als übersprungen, nicht als verpasst; die Seite zeigt ihren letzten Lauf getrennt vom letzten Lebenszeichen.
 - **Höchstens eine Mail je Gruppe.** Scheitert das Einreihen der Mail einer Gruppe, bleibt die Gruppe ohne Mail, statt zwei zu bekommen.
 - **Begrenzter Speicher.** Über 500 Routen oder Jobs in zehn Minuten zählt der Rest unter `(others)`; über 500 langsame Abfragen oder 200 neue Fehlergruppen in einem Schreiben landet der Rest als Warnung im Log.
 - **Weiter zurück ganze Stunden.** Jenseits der letzten zwei Stunden beginnt der Zeitraum eines Berichts zur vollen Stunde, weil die Stunden verdichtet werden.
