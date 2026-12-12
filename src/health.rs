@@ -296,3 +296,43 @@ impl HealthReport {
         Self { status, checks }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A healthy application on a disk of 100 bytes, `used` of them taken.
+    fn on_a_disk_with(used: u64) -> HealthSnapshot {
+        HealthSnapshot {
+            db_ok: true,
+            db_latency: Some(Duration::from_millis(2)),
+            queue_size: Some(0),
+            queue_oldest_pending: None,
+            failed_jobs_total: Some(0),
+            uptime: Duration::from_secs(60),
+            disk: Some(DiskSpace {
+                free_bytes: 100 - used,
+                total_bytes: 100,
+            }),
+            issues_since: Vec::new(),
+            slow_queries_since: Vec::new(),
+            heartbeats: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_healthy_application_passes_until_its_disk_is_nine_tenths_full() {
+        assert_eq!(HealthReport::of(&on_a_disk_with(89)).status, Status::Pass);
+        assert_eq!(HealthReport::of(&on_a_disk_with(90)).status, Status::Warn);
+    }
+
+    #[test]
+    fn a_disk_the_system_cant_measure_leaves_the_status_alone() {
+        let snapshot = HealthSnapshot {
+            disk: None,
+            ..on_a_disk_with(100)
+        };
+
+        assert_eq!(HealthReport::of(&snapshot).status, Status::Pass);
+    }
+}

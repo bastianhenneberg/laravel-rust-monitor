@@ -2253,7 +2253,8 @@ async fn the_health_endpoint_answers_only_its_key(app: Application) {
         .assert_ok()
         .assert_header("content-type", "application/health+json")
         .assert_header("cache-control", "no-store")
-        .assert_json_path("status", "pass")
+        // Not the whole status: it measures the real disk, and warns on a machine whose disk is nearly full. The unit
+        // tests in `health` give it a disk of their own.
         .assert_json_path("checks.database:responseTime.0.status", "pass")
         .assert_json_path("checks.database:responseTime.0.observedUnit", "ms")
         .assert_json_path("checks.jobs:failed.0.observedValue", 0);
