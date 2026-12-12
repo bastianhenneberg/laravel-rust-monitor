@@ -3,6 +3,23 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.7.0 – 2026-12-12
+
+The feature `mcp` runs on laravel-rust-mcp-access 0.7. A minor release although nothing else changes: the tools take
+its `McpHolder` and `Tool`, so the package and the application have to share one version of it.
+
+### Upgrading
+
+1. Raise this dependency to `0.7`, and with `mcp` laravel-rust-mcp-access to `0.7` in the same step, together with every
+   other package of the application that runs on it (laravel-rust-authentication 0.13 and laravel-rust-audit 0.7): with
+   two versions of laravel-rust-mcp-access the application doesn't compile. Its own notes say what changes for the
+   endpoint.
+2. With `ui`, run `laravel monitor:ui`, so the pages are those of the new version.
+
+### Changed
+
+- Requires laravel-rust-mcp-access 0.7 with `mcp`.
+
 ## 0.6.1 – 2026-12-11
 
 ### Fixed

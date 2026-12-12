@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-monitor"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, signs of life of scheduler, queues and tasks, a mail on a new error."
@@ -57,7 +57,7 @@ ts-rs = { version = "12", optional = true }
 laravel-rust-wayfinder = { version = "0.3.2", optional = true }
 # The sibling package for MCP (MIT): tokens, areas, the log and the protocol, which the monitor's tools plug into
 # rather than speaking MCP themselves. Only with the `mcp` feature.
-laravel-rust-mcp-access = { version = "0.6.0", optional = true }
+laravel-rust-mcp-access = { version = "0.7.0", optional = true }
 # serde_json (MIT/Apache-2.0) comes with the framework and laravel-rust-mcp-access: a tool's schema and answer are JSON
 # values. Only with the `mcp` feature.
 serde_json = { version = "1", optional = true }
