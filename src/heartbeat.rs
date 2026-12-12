@@ -338,7 +338,11 @@ async fn ping() {
     let Some(url) = config.section::<Outside>().ping_url() else {
         return;
     };
-    match client::get(url).timeout(PING_TIMEOUT).await {
+    let ping = client::get(url)
+        .redact_url()
+        .timeout(PING_TIMEOUT)
+        .configure_transport(|transport| transport.redirect(client::reqwest::redirect::Policy::none()));
+    match ping.await {
         Ok(response) if response.successful() => {}
         Ok(response) => tracing::warn!(status = response.status().as_u16(), "MONITOR_PING_URL refused the ping"),
         Err(_) => tracing::warn!("The ping didn't reach MONITOR_PING_URL"),

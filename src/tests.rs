@@ -2219,11 +2219,16 @@ async fn a_report_written_after_its_task_came_back_is_resolved_so_the_next_outag
 }
 
 const HEALTH_TOKEN: &str = "a-long-random-health-key";
+/// The key as an `.env` file may hold it, with a line break: the endpoint answers the key without it.
+const HEALTH_TOKEN_AS_WRITTEN: &str = concat!(" ", "a-long-random-health-key", "\n");
 const PING_URL: &str = "https://hc-ping.example/5f1c2a4e-health";
 
 fn create_checked() -> Application {
     configure_with(|monitor| monitor.late_after(5.minutes()))
-        .with_envs([("MONITOR_HEALTH_TOKEN", HEALTH_TOKEN), ("MONITOR_PING_URL", PING_URL)])
+        .with_envs([
+            ("MONITOR_HEALTH_TOKEN", HEALTH_TOKEN_AS_WRITTEN),
+            ("MONITOR_PING_URL", PING_URL),
+        ])
         .create()
 }
 
@@ -2326,4 +2331,26 @@ async fn without_a_ping_url_nothing_is_pinged(_app: Application) {
     crate::heartbeat::beat().await.unwrap();
 
     http.assert_nothing_sent();
+}
+
+#[laravel::test(app = create_checked)]
+async fn the_ping_url_stays_out_of_every_log_line(_app: Application) {
+    let _http = client::fake();
+    crate::activate().await.unwrap();
+    let log = Log::default();
+    let capturing = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_writer(log.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::TRACE)
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::NEW)
+            .finish(),
+    );
+
+    crate::heartbeat::beat().await.unwrap();
+
+    drop(capturing);
+    let text = log.text();
+    assert!(text.contains("hc-ping.example"), "{text}");
+    assert!(!text.contains("5f1c2a4e-health"), "{text}");
 }

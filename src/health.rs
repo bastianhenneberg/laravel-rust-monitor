@@ -161,7 +161,10 @@ impl Outside {
     }
 
     pub(crate) fn health_token(&self) -> Option<&str> {
-        self.health_token.as_deref().filter(|token| !token.trim().is_empty())
+        self.health_token
+            .as_deref()
+            .map(str::trim)
+            .filter(|token| !token.is_empty())
     }
 }
 
