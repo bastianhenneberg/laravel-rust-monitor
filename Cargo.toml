@@ -42,7 +42,7 @@ laravel-rust-support = "0.1"
 # cronexpr (Apache-2.0), the crate and version the framework's scheduler finds a task's next run with, so it adds no
 # code to an application: the monitor reads when a scheduled task is due next from the cron expression the scheduler
 # reports with each run.
-cronexpr = "1.7"
+cronexpr = "2.0"
 # The framework runs on tokio (MIT) and brings it: a task-local value tells the error reporter which request it is
 # in. The framework's context can't, as it travels on into the jobs a request dispatches. Its mutex keeps one write at
 # a time across an await.
