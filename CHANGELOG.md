@@ -3,16 +3,38 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
-## 0.8.0 – unreleased
+## 0.8.0 – 2026-12-12
+
+Checks from outside the application, and the feature `mcp` runs on laravel-rust-mcp-access 0.8.
+
+### Upgrading
+
+1. Raise this dependency to `0.8`, and with `mcp` laravel-rust-mcp-access to `0.8` in the same step, together with every
+   other package of the application that runs on it, in its version for laravel-rust-mcp-access 0.8: with two versions
+   of laravel-rust-mcp-access the application doesn't compile. Its own notes say what changes for the endpoint.
+2. To use the checks from outside, set `MONITOR_PING_URL` and `MONITOR_HEALTH_TOKEN`, and mount
+   `laravel_rust_monitor::http::health` where a checker reaches it, as the README's "Checks from outside" shows.
+   Without them nothing changes.
 
 ### Added
 
 - A dead man's switch: with `MONITOR_PING_URL` set, `monitor:heartbeat` calls that URL each minute after a beat that
   went through, so a service such as Healthchecks.io raises the alarm when the whole application stops, which nobody
-  inside it can report.
+  inside it can report. The ping follows no redirect, and as its URL holds the check's key, traces and logs name only
+  its scheme and host.
 - A health endpoint for checkers outside the application, `laravel_rust_monitor::http::health`: the application's
   health as `application/health+json` (draft-inadarei-api-health-check), `503` when it fails. It is closed, answering
-  `404`, until `MONITOR_HEALTH_TOKEN` is set, and then answers only that key as a bearer token.
+  `404`, until `MONITOR_HEALTH_TOKEN` is set, and then answers only that key as a bearer token; spaces and line
+  breaks around the key as set don't count.
+
+### Changed
+
+- Requires laravel-rust-mcp-access 0.8 with `mcp`.
+
+### Semver
+
+A minor release: the tools take laravel-rust-mcp-access's `McpHolder` and `Tool`, so the package and the application
+have to share one version of it. Every function of the package and its signature stay.
 
 ## 0.7.0 – 2026-12-12
 
