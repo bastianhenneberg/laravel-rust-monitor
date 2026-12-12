@@ -282,7 +282,7 @@ slowest: Array<MonitorTiming>,
 late_heartbeats: number, };
 
 /**
- * One page of a list, with the links to its neighbours.
+ * One page of a list, with the links to its neighbors.
  */
 export type MonitorPages = { 
 /**

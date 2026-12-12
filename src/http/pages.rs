@@ -69,7 +69,7 @@ pub(super) fn listed<U: MonitorViewer>(issues: Vec<Issue>) -> laravel::Result<Ve
         .collect()
 }
 
-/// One page of a list, with the links to its neighbours.
+/// One page of a list, with the links to its neighbors.
 #[derive(Serialize, TS)]
 #[ts(rename = "MonitorPages")]
 pub(super) struct Pages {
