@@ -66,23 +66,24 @@ impl<U: MonitorViewer> Middleware for MayMonitor<U> {
 ///
 /// It is closed, answering `404`, until `MONITOR_HEALTH_TOKEN` is set, and then to every request that doesn't send that
 /// key as its bearer token. The key must be at least 32 characters long, or the application doesn't start. Wrong keys
-/// count per client (an IPv6 address by its `/64`). It answers whether the monitor is switched on or off.
+/// count per client (an IPv6 address by its `/64`); the right key is always let through. It answers whether the monitor
+/// is switched on or off.
 ///
 /// # Errors
 ///
-/// `404` while it is closed to the request; `429` with `Retry-After` once the client sent ten wrong keys within a minute;
-/// when reading the monitor's tables fails.
+/// `404` while it is closed to the request; `429` with `Retry-After` to a wrong key once the client sent ten within a
+/// minute; when reading the monitor's tables fails.
 pub async fn health(request: Request) -> laravel::Result<Response> {
     let config = laravel::config::config();
     let key = config.section::<Outside>().health_token().or_abort(404)?;
-    // Wrong keys count on their own, so over their limit no key is compared.
-    let failures = format!("monitor-health:{}", ClientKey::from(request.ip()));
-    let failure_limit = Limit::per_minute(FAILED_HEALTH_CHECKS_PER_MINUTE);
-    rate_limit::check(&failures, failure_limit).await??;
     let is_key = request
         .bearer_token()
         .is_some_and(|given| same_hash(&sha256_hex(key), &sha256_hex(given)));
     if !is_key {
+        // Only wrong keys count: a neighbor in the same `/64` must not keep the checker's own key out.
+        let failures = format!("monitor-health:{}", ClientKey::from(request.ip()));
+        let failure_limit = Limit::per_minute(FAILED_HEALTH_CHECKS_PER_MINUTE);
+        rate_limit::check(&failures, failure_limit).await??;
         rate_limit::hit(&failures, failure_limit).await?;
         return Err(laravel::abort(404));
     }

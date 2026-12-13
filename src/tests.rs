@@ -2306,23 +2306,46 @@ async fn wrong_health_keys_are_answered_with_429_past_ten_a_minute(app: Applicat
     }
 
     app.get("/api/health")
-        .token(HEALTH_TOKEN)
+        .token("a-guess")
         .await
         .assert_status(429)
         .assert_header_present("retry-after");
     app.travel(1.minutes());
+    app.get("/api/health").token("a-guess").await.assert_not_found();
+}
+
+#[laravel::test(app = create_checked)]
+async fn the_right_health_key_gets_through_while_wrong_ones_are_held_back(app: Application) {
+    for _ in 0..11 {
+        app.get("/api/health").token("a-guess").await;
+    }
+
     app.get("/api/health").token(HEALTH_TOKEN).await.assert_ok();
 }
 
 fn create_with_a_short_health_key() -> Application {
     configure()
-        .with_envs([("MONITOR_HEALTH_TOKEN", "0123456789abcdef0123456789abcde")])
+        .with_envs([("MONITOR_HEALTH_TOKEN", "0123456789abcdef0123456789abcde")]) // gitleaks:allow
         .create()
 }
 
 #[laravel::test(app = create_with_a_short_health_key)]
 #[should_panic(expected = "MONITOR_HEALTH_TOKEN must be at least 32 characters long")]
 fn an_application_with_a_short_health_key_doesnt_boot(_app: Application) {}
+
+fn create_with_a_health_key_of_32_characters() -> Application {
+    configure()
+        .with_envs([("MONITOR_HEALTH_TOKEN", "0123456789abcdef0123456789abcdef")]) // gitleaks:allow
+        .create()
+}
+
+#[laravel::test(app = create_with_a_health_key_of_32_characters)]
+async fn a_health_key_of_32_characters_is_long_enough(app: Application) {
+    app.get("/api/health")
+        .token("0123456789abcdef0123456789abcdef") // gitleaks:allow
+        .await
+        .assert_ok();
+}
 
 #[laravel::test(app = create_checked)]
 async fn the_health_endpoint_fails_while_the_scheduler_is_late_and_warns_for_a_late_task(app: Application) {

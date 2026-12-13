@@ -279,3 +279,35 @@ async fn switched_off_the_monitor_is_gone_and_comes_back_with_what_it_kept(app: 
 
     Ok(())
 }
+
+#[laravel::test(app = common::create)]
+async fn the_upgrade_note_clears_the_messages_of_errors_only(_app: Application) -> laravel::Result<()> {
+    let changelog = include_str!("../../CHANGELOG.md");
+    let clearing = changelog
+        .split("```sql\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .map(|statement| statement.lines().map(str::trim).collect::<Vec<_>>().join(" "))
+        .expect("the upgrade note for 0.9 shows its statement");
+    let error = issue("GET /orders/{order}", 1).await?;
+    let lapse = issue("orders:sync", 1).await?;
+    db::table("monitor_issues")
+        .filter(db::col("id").eq(lapse))
+        .update(db::values! { kind: "task", exception_type: "monitor::TaskMissed", message: "0 * * * *" })
+        .await?;
+
+    db::default_connection()?
+        .query(db::AssertSqlSafe(clearing))
+        .statement()
+        .await?;
+
+    let message = |id: i64| {
+        db::table("monitor_issues")
+            .filter(db::col("id").eq(id))
+            .value::<String>("message")
+    };
+    assert_eq!(message(error).await?.as_deref(), Some(""));
+    assert_eq!(message(lapse).await?.as_deref(), Some("0 * * * *"));
+
+    Ok(())
+}

@@ -16,8 +16,12 @@ long key and counts wrong ones, and the feature `mcp` runs on laravel-rust-mcp-a
    compile.
 2. The monitor no longer keeps an error's message. To keep it as before, with its values masked, add
    `.keep_error_messages()` to the provider; read its note first, as masking keeps every word that doesn't look like a
-   value. Messages kept before stay until their group fails again or is pruned; `UPDATE monitor_issues SET message =
-   ''` clears them at once.
+   value. Messages kept before stay until their group fails again or is pruned; this clears them at once, and keeps
+   what late signs of life note, their schedule:
+
+   ```sql
+   UPDATE monitor_issues SET message = '' WHERE exception_type NOT LIKE 'monitor::%';
+   ```
 3. Give `MONITOR_HEALTH_TOKEN` at least 32 characters, such as `openssl rand -hex 32`: with a shorter key the
    application doesn't start.
 4. `HealthSnapshot::db_ok` is `is_db_ok`, also in its JSON.
@@ -35,8 +39,9 @@ long key and counts wrong ones, and the feature `mcp` runs on laravel-rust-mcp-a
   so a word such as a name, or a password written without a separator, stayed in the stored message. Groups without
   a place are still told apart by their masked message, of which only the hash is stored. The error's page says that
   the message isn't kept.
-- The health endpoint answers `429` with `Retry-After` to a client that sent ten wrong keys within a minute, without
-  comparing its key; an IPv6 client counts by its `/64`. A key shorter than 32 characters stops the boot.
+- The health endpoint answers `429` with `Retry-After` to a wrong key once a client sent ten within a minute; an IPv6
+  client counts by its `/64`. The right key always gets through, so a neighbor's guesses can't keep a checker out. A
+  key shorter than 32 characters stops the boot.
 - `HealthSnapshot::db_ok` is called `is_db_ok`.
 - `MenuItem` is laravel-rust-support's, with the same fields but `#[non_exhaustive]`. The debug output of the
   configuration says `[removed]` for a secret, as the other packages do.
