@@ -13,7 +13,7 @@ async fn the_snapshot_says_what_failed_since(app: Application) -> laravel::Resul
 
     let snapshot = laravel_rust_monitor::snapshot(laravel::now().minus(2.hours()).timestamp()).await?;
 
-    assert!(snapshot.db_ok);
+    assert!(snapshot.is_db_ok);
     assert!(snapshot.db_latency.is_some());
     assert_eq!(snapshot.queue_size, Some(0));
     assert_eq!(snapshot.failed_jobs_total, Some(0));

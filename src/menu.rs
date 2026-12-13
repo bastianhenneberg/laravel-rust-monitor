@@ -2,20 +2,10 @@
 
 use laravel::feature::Feature;
 use laravel::prelude::*;
-use serde::Serialize;
 
 use crate::MonitorViewer;
 
-/// A page of the package an application may list in its menu.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct MenuItem {
-    /// The key of its name in the package's wording, `monitor.title`.
-    pub label: &'static str,
-    /// Where it is, as the application mounted [`routes`](crate::routes).
-    pub href: String,
-    /// The stored name of the flag that switches the monitor, `monitor`.
-    pub flag: &'static str,
-}
+pub use laravel_rust_support::MenuItem;
 
 /// The pages of the package for viewers of type `U`, in menu order: the overview.
 ///
@@ -30,9 +20,9 @@ pub async fn menu<U: MonitorViewer>() -> laravel::Result<Vec<MenuItem>> {
         return Ok(Vec::new());
     }
 
-    Ok(vec![MenuItem {
-        label: "monitor.title",
-        href: route!(crate::http::overview::<U>)?,
-        flag: <crate::switch::switched_on as Feature>::NAME,
-    }])
+    Ok(vec![MenuItem::new(
+        "monitor.title",
+        route!(crate::http::overview::<U>)?,
+        <crate::switch::switched_on as Feature>::NAME,
+    )])
 }

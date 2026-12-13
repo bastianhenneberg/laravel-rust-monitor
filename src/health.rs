@@ -14,6 +14,7 @@ use laravel::config::Section;
 use laravel::config::app::App;
 use laravel::db::{self, col};
 use laravel::time::Timestamp;
+use laravel_rust_support::REMOVED;
 use serde::Serialize;
 
 use crate::Monitor;
@@ -29,7 +30,7 @@ const ISSUES: u64 = 50;
 #[non_exhaustive]
 pub struct HealthSnapshot {
     /// Whether the database answered.
-    pub db_ok: bool,
+    pub is_db_ok: bool,
     /// How long it took to answer, when it did.
     pub db_latency: Option<Duration>,
     /// Jobs waiting in the database queue; none when the application queues elsewhere.
@@ -73,7 +74,7 @@ pub struct DiskSpace {
 /// When the database answers but reading the monitor's tables fails.
 pub async fn snapshot(since: Timestamp) -> laravel::Result<HealthSnapshot> {
     let mut snapshot = current().await?;
-    if snapshot.db_ok {
+    if snapshot.is_db_ok {
         snapshot.issues_since = IssueRecord::query()
             .filter(IssueRecord::last_seen_at.ge(since))
             .order_by(IssueRecord::last_seen_at.desc())
@@ -93,11 +94,11 @@ async fn current() -> laravel::Result<HealthSnapshot> {
     let monitor = laravel::resolve::<Monitor>().await?;
     let disk = disk_space(&laravel::config::config().section::<App>().storage_path(""));
     let asked = Instant::now();
-    let db_ok = db::query!("select 1").select().await.is_ok();
-    let db_latency = db_ok.then(|| asked.elapsed());
-    if !db_ok {
+    let is_db_ok = db::query!("select 1").select().await.is_ok();
+    let db_latency = is_db_ok.then(|| asked.elapsed());
+    if !is_db_ok {
         return Ok(HealthSnapshot {
-            db_ok,
+            is_db_ok,
             db_latency,
             queue_size: None,
             queue_oldest_pending: None,
@@ -116,7 +117,7 @@ async fn current() -> laravel::Result<HealthSnapshot> {
     let failed_jobs_total = db::table("failed_jobs").count().await.ok();
 
     Ok(HealthSnapshot {
-        db_ok,
+        is_db_ok,
         db_latency,
         queue_size,
         queue_oldest_pending,
@@ -186,7 +187,7 @@ pub(crate) const HEALTH_TOKEN_LENGTH: usize = 32;
 
 impl fmt::Debug for Outside {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let redacted = |secret: &Option<String>| secret.as_ref().map(|_| "[redacted]");
+        let redacted = |secret: &Option<String>| secret.as_ref().map(|_| REMOVED);
         f.debug_struct("Outside")
             .field("ping_url", &redacted(&self.ping_url))
             .field("health_token", &redacted(&self.health_token))
@@ -257,7 +258,7 @@ pub(crate) async fn report() -> laravel::Result<HealthReport> {
 impl HealthReport {
     fn of(snapshot: &HealthSnapshot) -> Self {
         let mut checks = BTreeMap::new();
-        let database = if snapshot.db_ok { Status::Pass } else { Status::Fail };
+        let database = if snapshot.is_db_ok { Status::Pass } else { Status::Fail };
         let mut answered = Check::new("datastore", database);
         if let Some(latency) = snapshot.db_latency {
             answered = answered.observed(u64::try_from(latency.as_millis()).unwrap_or(u64::MAX), "ms");
@@ -320,7 +321,7 @@ mod tests {
     /// A healthy application on a disk of 100 bytes, `used` of them taken.
     fn on_a_disk_with(used: u64) -> HealthSnapshot {
         HealthSnapshot {
-            db_ok: true,
+            is_db_ok: true,
             db_latency: Some(Duration::from_millis(2)),
             queue_size: Some(0),
             queue_oldest_pending: None,
