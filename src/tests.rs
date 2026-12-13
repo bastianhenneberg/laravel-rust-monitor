@@ -68,6 +68,9 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
                 route.get("/broken-7", async || -> laravel::Result<&'static str> {
                     Err(std::io::Error::other("broken").into())
                 });
+                route.get("/sign-in", async || -> laravel::Result<&'static str> {
+                    Err(std::io::Error::other("login failed for password hunter").into())
+                });
                 route.get("/panic", async || -> &'static str {
                     panic!("the disk is full for anna@example.com")
                 });
@@ -183,6 +186,10 @@ fn create() -> Application {
     configure().create()
 }
 
+fn create_keeping_messages() -> Application {
+    configure_with(MonitorServiceProvider::keep_error_messages).create()
+}
+
 async fn fail() -> laravel::Result<&'static str> {
     Err(std::io::Error::other("customer 42 has no invoice").into())
 }
@@ -264,7 +271,7 @@ async fn nothing_is_counted_until_switched_on_and_after_switched_off(app: Applic
     assert!(!crate::is_active().await.unwrap());
 }
 
-#[laravel::test(app = create)]
+#[laravel::test(app = create_keeping_messages)]
 async fn a_failing_page_is_grouped_under_its_route_without_its_values(app: Application) {
     crate::activate().await.unwrap();
 
@@ -315,6 +322,36 @@ async fn a_panic_is_grouped_where_it_happened(app: Application) {
 }
 
 #[laravel::test(app = create)]
+async fn an_error_is_kept_by_its_type_and_place_without_its_message(app: Application) {
+    crate::activate().await.unwrap();
+
+    app.get("/sign-in").await.assert_server_error();
+    app.tick("monitor").await.unwrap();
+
+    let (exception_type, code_location, message): (String, Option<String>, String) = db::table("monitor_issues")
+        .select(["exception_type", "code_location", "message"])
+        .first()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(exception_type, "std::io::error::Error");
+    assert!(code_location.unwrap().starts_with("src/tests.rs:"));
+    assert_eq!(message, "");
+}
+
+/// Masking keeps whatever doesn't look like a value, so an application that keeps messages keeps such words.
+#[laravel::test(app = create_keeping_messages)]
+async fn kept_messages_are_masked_by_the_shape_of_their_values_only(app: Application) {
+    crate::activate().await.unwrap();
+
+    app.get("/sign-in").await.assert_server_error();
+
+    let window = recorded(&app).await;
+    let issue = window.issues.values().next().unwrap();
+    assert_eq!(issue.message, "login failed for password hunter");
+}
+
+#[laravel::test(app = create)]
 async fn a_slow_query_keeps_its_shape_and_where_it_was_built(app: Application) {
     crate::activate().await.unwrap();
 
@@ -337,7 +374,8 @@ async fn a_slow_query_keeps_its_shape_and_where_it_was_built(app: Application) {
 
 #[laravel::test]
 async fn jobs_are_timed_and_a_failed_one_is_grouped_by_its_name() {
-    let app = configure().with_envs([("QUEUE_CONNECTION", "database")]).create();
+    let app = configure_with(MonitorServiceProvider::keep_error_messages)
+        .with_envs([("QUEUE_CONNECTION", "database")]).create();
     app.scope(async || crate::activate().await.unwrap()).await;
 
     app.get("/dispatch").await.assert_ok();
@@ -361,7 +399,7 @@ async fn jobs_are_timed_and_a_failed_one_is_grouped_by_its_name() {
     assert_eq!(issue.message, "row ? of import ? is broken");
 }
 
-#[laravel::test(app = create)]
+#[laravel::test(app = create_keeping_messages)]
 async fn a_failed_scheduled_task_is_grouped_by_its_name(app: Application) {
     crate::activate().await.unwrap();
     // As in a scheduler process, which starts with the recorder off and runs no ticks.
@@ -389,7 +427,7 @@ fn counting_queries() -> Arc<AtomicUsize> {
     count
 }
 
-#[laravel::test(app = create)]
+#[laravel::test(app = create_keeping_messages)]
 async fn the_tick_writes_error_groups_that_add_up_across_ticks(app: Application) {
     crate::activate().await.unwrap();
     app.get("/fail").await.assert_server_error();

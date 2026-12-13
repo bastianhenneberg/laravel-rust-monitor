@@ -12,7 +12,8 @@
 //!
 //! Every request, query and job is counted in the process's memory; a tick writes the counts to the application's
 //! own database every few seconds, outside any request. What is kept is the shape of what happened, never its
-//! values: route patterns instead of paths, queries with placeholders, error messages with every value masked.
+//! values: route patterns instead of paths, queries with placeholders, an error's type and place in the code but not
+//! its message, unless the application asks for it with every value masked.
 //!
 //! ```ignore
 //! use laravel::prelude::*;
@@ -250,6 +251,17 @@ impl<U> MonitorServiceProvider<U> {
     #[must_use]
     pub fn without_mail(mut self) -> Self {
         self.settings.mail = false;
+        self
+    }
+
+    /// Keep the latest message of each error group too, with its values masked; without it only the error's type and
+    /// place in the code are kept. Masking replaces what looks like a value (numbers, ids, e-mail addresses, quoted
+    /// text, long tokens, the value after a secret's name), so a word stays a word: a name, or a password written
+    /// without a separator, as in `login failed for password hunter`, is kept as it is. Keep messages only where
+    /// the application's errors don't carry such words.
+    #[must_use]
+    pub fn keep_error_messages(mut self) -> Self {
+        self.settings.keep_messages = true;
         self
     }
 

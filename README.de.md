@@ -16,7 +16,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 - **Fehler nach Stelle gruppiert.** Ein Serverfehler einer Anfrage, ein fehlgeschlagener Job und eine fehlgeschlagene geplante Aufgabe zählen je unter der Stelle im Code, von der sie kommen, mit Anzahl und seit wann; eine erledigte Gruppe, die wieder fehlschlägt, ist wieder offen.
 - **Lebenszeichen.** Der Scheduler, ein Worker für jede beobachtete Warteschlange und jede geplante Aufgabe zu ihrer Zeit: Was zu spät ist, wird als Fehlergruppe gemeldet und gemailt, ohne eine Zeile Einrichtung, denn der Zeitplan selbst sagt, wann jede Aufgabe fällig ist.
 - **Langsame Seiten, Abfragen und Jobs.** Seiten nach Methode und Routenmuster mit p50, p95 und p99, Jobs nach Name, Abfragen nach ihrer Form und der Stelle, an der die Anwendung sie gebaut hat.
-- **Keine Werte, nur Formen.** Routenmuster statt Pfade, Abfragen mit Platzhaltern, Meldungen mit maskierten Werten. Die Mail nennt Typ und Stelle des Fehlers, nie seine Meldung.
+- **Keine Werte, nur Formen.** Routenmuster statt Pfade, Abfragen mit Platzhaltern, von einem Fehler Typ und Stelle im Code ohne seine Meldung. Die Meldung, jeder Wert maskiert, wird nur gespeichert, wenn du es verlangst. Die Mail nennt Typ und Stelle des Fehlers, nie seine Meldung.
 - **Billig in der Anfrage.** Gezählt wird im Speicher des Prozesses; ein Tick schreibt alle zehn Sekunden, außerhalb jeder Anfrage. Ausgeschaltet kehrt jeder Haken nach dem Lesen eines atomaren Werts zurück.
 - **Deine Benutzer, deine Regeln.** Der Monitor kennt keine Rollen: Dein Benutzertyp sagt, wer hineinsehen darf und wer die Mail bekommt. Allen anderen antworten Seiten und Werkzeuge mit `404`, bevor sie eine Eingabe lesen.
 - **Seiten, JSON, Konsole und MCP.** Dieselben Funktionen hinter den Inertia-Seiten, den JSON-Antworten, den `monitor:*`-Befehlen und, mit `mcp`, den Werkzeugen für MCP-Clients.
@@ -78,6 +78,7 @@ Ohne Einstellungen ist eine Seite ab 1 s langsam, eine Abfrage ab 100 ms und ein
 | `keep_measurements_for(dauer)` | Wie lange Zeiten und langsame Abfragen bleiben. |
 | `keep_issue_history_for(dauer)` | Wie lange die stündlichen Fehlerzahlen und erledigte Gruppen, die nicht wiederkamen, bleiben. Offene Gruppen bleiben, bis jemand sie erledigt. |
 | `without_mail()` | Schickt keine Mail; Fehler werden weiter festgehalten und gezeigt. |
+| `keep_error_messages()` | Speichert zu jeder Fehlergruppe auch die letzte Meldung, ihre Werte maskiert. Das Maskieren ersetzt, was wie ein Wert aussieht (Zahlen, IDs, E-Mail-Adressen, Text in Anführungszeichen, lange Tokens, den Wert nach dem Namen eines Geheimnisses); ein Wort bleibt ein Wort: `login failed for password hunter` bleibt, wie es ist. Ohne den Aufruf aus. |
 | `late_after(dauer)` | Die Gnadenfrist der [Lebenszeichen](#lebenszeichen): Scheduler, Warteschlange oder Aufgabe gelten als nicht laufend, wenn sie so viel zu spät sind; ohne Angabe 5 Minuten. |
 | `watch_queue(queue)` | Beobachtet zusätzlich, dass ein Worker die Jobs von `queue` abholt; die Standard-Warteschlange wird immer beobachtet. |
 

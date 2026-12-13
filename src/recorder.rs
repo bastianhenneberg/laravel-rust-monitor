@@ -231,7 +231,7 @@ impl Recorder {
         place: Place,
         at: Timestamp,
     ) {
-        let message = masking::message(message);
+        let masked = masking::message(message);
         let exception_type = masking::truncated(&masking::type_name(exception_type), NAME_LENGTH);
         let location = location.map(|location| masking::truncated(&location, NAME_LENGTH));
         let place = place.truncated(NAME_LENGTH);
@@ -243,8 +243,9 @@ impl Recorder {
         // The place in the code is the group; the type is shown, as its spelling may change with the toolchain.
         let fingerprint = match &location {
             Some(location) => Fingerprint::of(&[kind, name, location]),
-            None => Fingerprint::of(&[kind, name, &exception_type, &message]),
+            None => Fingerprint::of(&[kind, name, &exception_type, &masked]),
         };
+        let message = if self.settings.keep_messages { masked } else { String::new() };
         self.count_issue(
             fingerprint,
             Occurrences {
@@ -465,12 +466,13 @@ mod tests {
             AT,
         );
 
-        // One place in the code is one group, whatever type failed there; without a place, type and message tell.
+        // One place in the code is one group, whatever type failed there; without a place, type and masked message
+        // tell, even where the message isn't kept.
         let issues = recorder.snapshot().issues;
         let mut counts: Vec<u64> = issues.values().map(|issue| issue.count).collect();
         counts.sort_unstable();
         assert_eq!(counts, [2, 3]);
-        assert!(issues.values().all(|issue| issue.message == "user ? missing"));
+        assert!(issues.values().all(|issue| issue.message.is_empty()));
     }
 
     #[test]

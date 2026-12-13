@@ -130,7 +130,8 @@ exception_type: string,
  */
 code_location: string | null, 
 /**
- * The latest message, with every value masked.
+ * The latest message, with every value masked; empty unless the application keeps messages
+ * ([`keep_error_messages`](crate::MonitorServiceProvider::keep_error_messages)).
  */
 message: string, 
 /**

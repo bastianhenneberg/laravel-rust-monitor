@@ -16,7 +16,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 - **Errors grouped by place.** A server error of a request, a failed job and a failed scheduled task each count under the place in the code they come from, with how often and since when; resolved, a group that fails again is open again.
 - **Signs of life.** The scheduler, a worker for each watched queue and each scheduled task by its time: what is late is reported as an error group and mailed, without a line of configuration, as the schedule itself says when each task is due.
 - **Slow pages, queries and jobs.** Pages by method and route pattern with p50, p95 and p99, jobs by name, queries by their shape and where the application built them.
-- **No values, only shapes.** Route patterns instead of paths, queries with placeholders, messages with every value masked. The mail names the error's type and place, never its message.
+- **No values, only shapes.** Route patterns instead of paths, queries with placeholders, an error's type and place in the code without its message. The message, with every value masked, is kept only when you ask for it. The mail names the error's type and place, never its message.
 - **Cheap in the request.** Counting happens in the process's memory; a tick writes it every ten seconds, outside any request. Switched off, every hook returns after reading one atomic value.
 - **Your users, your rules.** The monitor knows nothing of roles: your user type says who may look and who gets the mail. To anyone else its pages and tools answer `404`, before they read any input.
 - **Pages, JSON, console and MCP.** The same functions behind the Inertia pages, the JSON answers, the `monitor:*` commands and, with `mcp`, the tools for MCP clients.
@@ -78,6 +78,7 @@ Without settings, a page is slow from 1 s, a query from 100 ms and a job from 5 
 | `keep_measurements_for(duration)` | How long the timings and slow queries are kept. |
 | `keep_issue_history_for(duration)` | How long the hourly error counts, and resolved groups that didn't come back, are kept. Open groups stay until someone resolves them. |
 | `without_mail()` | Sends no mail; errors are still recorded and shown. |
+| `keep_error_messages()` | Also keeps the latest message of each error group, with its values masked. Masking replaces what looks like a value (numbers, ids, e-mail addresses, quoted text, long tokens, the value after a secret's name), so a word stays a word: `login failed for password hunter` is kept as it is. Off unless set. |
 | `late_after(duration)` | The grace period of the [signs of life](#signs-of-life): the scheduler, a queue or a task counts as not running once it is this late; 5 minutes unless set. |
 | `watch_queue(queue)` | Also watches that a worker takes the jobs of `queue`; the default queue is always watched. |
 

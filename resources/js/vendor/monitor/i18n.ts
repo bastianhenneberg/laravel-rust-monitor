@@ -62,6 +62,8 @@ const en = {
     'monitor.issue.occurrences': 'Occurrences',
     'monitor.issue.message': 'Message',
     'monitor.issue.message_hint': 'The latest one, with every value masked.',
+    'monitor.issue.message_not_kept':
+        'Only the type and the place in the code are kept. The application can keep the message too, with every value masked.',
     'monitor.issue.resolve': 'Mark as resolved',
     'monitor.issue.reopen': 'Open again',
     'monitor.issue.resolved_at': 'Resolved on :date. If it fails again, it opens again and you get a mail.',
@@ -171,6 +173,8 @@ const de: Record<MessageKey, string> = {
     'monitor.issue.occurrences': 'Vorkommen',
     'monitor.issue.message': 'Meldung',
     'monitor.issue.message_hint': 'Die letzte, jeder Wert unkenntlich gemacht.',
+    'monitor.issue.message_not_kept':
+        'Gespeichert werden nur Typ und Stelle im Code. Die Anwendung kann auch die Meldung speichern lassen, jeder Wert unkenntlich gemacht.',
     'monitor.issue.resolve': 'Als erledigt markieren',
     'monitor.issue.reopen': 'Wieder öffnen',
     'monitor.issue.resolved_at':

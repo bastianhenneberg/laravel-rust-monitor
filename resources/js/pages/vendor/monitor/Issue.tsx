@@ -18,6 +18,11 @@ export default function Issue({ issue, place, state, hours, resolution, tabs }: 
     const title = issueTitle(t, issue.exception_type);
     const lapse = isLapse(issue.exception_type);
     const resolved = state.status === 'resolved';
+    const messageHint = lapse
+        ? 'monitor.lapses.hint'
+        : issue.message
+          ? 'monitor.issue.message_hint'
+          : 'monitor.issue.message_not_kept';
 
     useEffect(() => {
         setLayoutProps({
@@ -74,7 +79,7 @@ export default function Issue({ issue, place, state, hours, resolution, tabs }: 
 
             <Section
                 title={t('monitor.issue.message')}
-                description={t(lapse ? 'monitor.lapses.hint' : 'monitor.issue.message_hint')}
+                description={t(messageHint)}
             >
                 {issue.message && (
                     <pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-xs whitespace-pre-wrap wrap-anywhere">

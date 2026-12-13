@@ -43,7 +43,8 @@ pub struct Issue {
     pub exception_type: String,
     /// The place in the code, `path:line`, without the machine's paths; none when the error didn't say.
     pub code_location: Option<String>,
-    /// The latest message, with every value masked.
+    /// The latest message, with every value masked; empty unless the application keeps messages
+    /// ([`keep_error_messages`](crate::MonitorServiceProvider::keep_error_messages)).
     pub message: String,
     /// The method of the request it failed in last, for a request.
     pub method: Option<String>,
