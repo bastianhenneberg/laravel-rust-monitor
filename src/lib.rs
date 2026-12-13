@@ -28,6 +28,7 @@
 //!     );
 //! });
 //! ```
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
     missing_debug_implementations,
@@ -383,3 +384,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         Ok(())
     }
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

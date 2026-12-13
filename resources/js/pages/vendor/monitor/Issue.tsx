@@ -77,10 +77,7 @@ export default function Issue({ issue, place, state, hours, resolution, tabs }: 
                 <Stat label={t('monitor.issue.last_seen')} value={moment(locale, issue.last_seen_at)} />
             </div>
 
-            <Section
-                title={t('monitor.issue.message')}
-                description={t(messageHint)}
-            >
+            <Section title={t('monitor.issue.message')} description={t(messageHint)}>
                 {issue.message && (
                     <pre className="overflow-x-auto rounded-lg border bg-muted p-4 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
                         {issue.message}

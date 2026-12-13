@@ -235,7 +235,7 @@ Was der Monitor von innen beobachtet, kann nicht melden, dass die ganze Anwendun
 - **Ein Totmannschalter.** Ist `MONITOR_PING_URL` gesetzt, etwa die Ping-URL einer Prüfung bei Healthchecks.io, Cronitor oder Better Stack, ruft `monitor:heartbeat` sie jede Minute mit `GET` auf, nachdem er durchgelaufen ist: Der Scheduler lief, die Datenbank antwortete und die Lebenszeichen wurden geprüft. Ein gescheiterter Lauf sendet keinen Ping, ebenso wenig ein [ausgeschalteter](#6-einschalten) Monitor, also pausiere die Prüfung dort mit. Bleiben die Pings aus, weil Scheduler, Datenbank oder der ganze Server stehen, schlägt der Dienst Alarm. Ein Ping darf 5 Sekunden dauern und folgt keiner Weiterleitung. Seine URL enthält den Schlüssel der Prüfung, darum nennen Traces und Logs nur ihr Schema und ihren Host.
 - **Ein Health-Endpunkt.** `laravel_rust_monitor::http::health` beantwortet den Zustand der Anwendung als `application/health+json` im Format von [draft-inadarei-api-health-check](https://datatracker.ietf.org/doc/draft-inadarei-api-health-check/): `fail` und `503`, wenn die Datenbank nicht antwortet oder der Scheduler oder eine beobachtete Queue zu spät ist, `warn` und `200`, wenn eine geplante Aufgabe zu spät ist oder die Platte zu mindestens 90 % voll, sonst `pass` und `200`, mit einer Prüfung für jedes (`database:responseTime`, `jobs:waiting`, `jobs:failed`, `disk:utilization`, `scheduler:lastSeen`, `queue:lastSeen`, `task:lastSeen`) und `Cache-Control: no-store`. Er kostet fünf Abfragen. Häng ihn unter die API-Routen, denn ein Prüfer hat keine Sitzung, und nimm ihn aus den langsamen Seiten heraus:
 
-  ```rust
+  ```rust,ignore
   routing.api(|route| {
       route.get("/health", laravel_rust_monitor::http::health);
   });

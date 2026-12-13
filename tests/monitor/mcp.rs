@@ -71,7 +71,7 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
             assert_eq!(refused["isError"], json!(true), "{tool}");
             assert_eq!(refused["content"][0]["text"], json!(NOT_FOUND), "{tool}");
         }
-        // Arguments that would be refused tell no more: the right comes first...
+        // Arguments that would be refused tell no more, as the right is asked before the arguments are read.
         for (tool, arguments) in [
             ("monitor_overview", json!({ "period": "year" })),
             ("monitor_issues_list", json!({ "page": 0 })),
@@ -180,7 +180,7 @@ async fn the_tools_answer_as_the_pages_do(app: Application) -> laravel::Result<(
     );
     assert!(heartbeats["structuredContent"]["heartbeats"][0]["late_since"].is_string());
 
-    // Reading changes nothing, so nothing of it is logged...
+    // Reading changes nothing, so nothing of it is logged.
     assert_eq!(McpAction::query().count().await?, 0);
 
     Ok(())

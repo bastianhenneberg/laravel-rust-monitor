@@ -136,7 +136,8 @@ fn masked_word(word: &str) -> (String, Next) {
     if let Some(path) = masked_path(word) {
         return (path, Next::Word);
     }
-    // Before the names: `Bearer` names a secret too, but its credentials follow without a separator...
+    // Before the names: `Bearer` names a secret too, but its credentials follow without a separator, so the next word
+    // is the secret, not a separator.
     if is_scheme(word) {
         return (word.to_owned(), Next::Secret);
     }

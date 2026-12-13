@@ -52,10 +52,18 @@ describe.each(['de', 'en'])('Issue (%s)', (locale) => {
         expect(heading.parentElement?.className).toContain('min-w-0');
         expect(within(screen.getByRole('banner')).getByText(path('GET /orders/{order}'))).toBeTruthy();
         expect(screen.getByText('order ? not found')).toBeTruthy();
+        expect(screen.getByText(t('monitor.issue.message_hint'))).toBeTruthy();
         expect(screen.getByText(t('monitor.statuses.open'))).toBeTruthy();
         // The hour from 400 hours ago lies before the seven days.
         expect(screen.getByRole('img', { name: t('monitor.issue.history_label').replace(':count', '7') })).toBeTruthy();
         expect(screen.getByText(t('monitor.issue.now'))).toBeTruthy();
+    });
+
+    it('says that only the type and place are kept when the message is not', () => {
+        show({ status: 'open' }, { ...issue, message: '' });
+
+        expect(screen.getByText(t('monitor.issue.message_not_kept'))).toBeTruthy();
+        expect(screen.queryByText(t('monitor.issue.message_hint'))).toBeNull();
     });
 
     it('names a sign of life that did not come by what is late', () => {

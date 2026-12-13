@@ -56,10 +56,12 @@ impl<U: MonitorViewer> Middleware for MayMonitor<U> {
 /// It answers `application/health+json` (draft-inadarei-api-health-check): `200` while it passes or warns, `503` when
 /// it fails. Mount it where the application chooses, outside the monitor's pages, as a checker has no session:
 ///
-/// ```ignore
+/// ```no_run
+/// # fn mount(routing: &mut laravel::routing::Routing) {
 /// routing.api(|route| {
 ///     route.get("/health", laravel_rust_monitor::http::health);
 /// });
+/// # }
 /// ```
 ///
 /// It is closed, answering `404`, until `MONITOR_HEALTH_TOKEN` is set, and then to every request that doesn't send that
