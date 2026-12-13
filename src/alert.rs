@@ -57,10 +57,7 @@ struct Due {
 
 impl Due {
     fn origin(&self) -> String {
-        match &self.method {
-            Some(method) => format!("{method} {}", self.origin),
-            None => self.origin.clone(),
-        }
+        crate::issue::place(self.method.as_deref(), &self.origin)
     }
 }
 
@@ -107,7 +104,7 @@ async fn announce_groups<U: MonitorViewer>(
     if written.is_empty() && !retry {
         return Ok(());
     }
-    let fingerprints: Vec<String> = written.keys().map(|fingerprint| fingerprint.to_hex()).collect();
+    let fingerprints: Vec<String> = written.keys().map(Fingerprint::to_hex).collect();
     let mut wanted = col("fingerprint").is_in(fingerprints);
     if retry {
         wanted |= col("exception_type").is_in(Lapse::exception_types())

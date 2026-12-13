@@ -121,14 +121,19 @@ pub enum IssueState {
     },
 }
 
+/// Where a group failed last, as people read it: the method before a route pattern, a job's or task's name alone.
+pub(crate) fn place(method: Option<&str>, origin: &str) -> String {
+    match method {
+        Some(method) => format!("{method} {origin}"),
+        None => origin.to_owned(),
+    }
+}
+
 impl Issue {
     /// Where it failed last: a method and route pattern, a job or a scheduled task.
     #[must_use]
     pub fn place(&self) -> String {
-        match &self.method {
-            Some(method) => format!("{method} {}", self.origin),
-            None => self.origin.clone(),
-        }
+        place(self.method.as_deref(), &self.origin)
     }
 
     /// Whether it still needs someone.

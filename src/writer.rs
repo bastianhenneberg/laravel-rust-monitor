@@ -112,7 +112,7 @@ async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, Occurrences>
         )
         .await?;
 
-    let fingerprints: Vec<String> = issues.keys().map(|fingerprint| fingerprint.to_hex()).collect();
+    let fingerprints: Vec<String> = issues.keys().map(Fingerprint::to_hex).collect();
     let ids: Vec<(i64, String)> = db::table("monitor_issues")
         .select(["id", "fingerprint"])
         .filter(col("fingerprint").is_in(fingerprints))

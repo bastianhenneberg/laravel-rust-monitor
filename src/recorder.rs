@@ -11,7 +11,7 @@ use std::time::Duration;
 use laravel::db::QueryInfo;
 use laravel::http::Method;
 use laravel::time::Timestamp;
-use sha2::{Digest, Sha256};
+use laravel_rust_support::sha256_hex;
 
 use crate::histogram::Histogram;
 use crate::masking;
@@ -28,7 +28,7 @@ const MAX_ISSUES: usize = 200;
 pub(crate) const OTHERS: &str = "(others)";
 /// How many characters of a route, job, task, error type or code location are kept: what the columns hold, with
 /// room for the method in front of a route.
-const NAME_LENGTH: usize = 240;
+pub(crate) const NAME_LENGTH: usize = 240;
 
 /// What the monitor counts, shared by its hooks and its tick.
 #[derive(Debug)]
@@ -98,32 +98,28 @@ pub(crate) struct Occurrences {
     pub(crate) last_at: Timestamp,
 }
 
-/// The SHA-256 of what makes a group the same group.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct Fingerprint([u8; 32]);
+/// The SHA-256 of what makes a group the same group, in hexadecimal: each part followed by a zero byte, so that no two
+/// lists of parts give the same input.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Fingerprint(String);
 
 impl Fingerprint {
     pub(crate) fn of(parts: &[&str]) -> Self {
-        let mut hasher = Sha256::new();
-        for part in parts {
-            hasher.update(part.as_bytes());
-            hasher.update([0]);
-        }
-        Self(hasher.finalize().into())
+        let input: Vec<u8> = parts
+            .iter()
+            .flat_map(|part| part.bytes().chain([0]))
+            .collect();
+        Self(sha256_hex(input))
     }
 
-    pub(crate) fn to_hex(self) -> String {
-        self.0.iter().fold(String::with_capacity(64), |mut hex, byte| {
-            use fmt::Write as _;
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
+    pub(crate) fn to_hex(&self) -> String {
+        self.0.clone()
     }
 }
 
 impl fmt::Debug for Fingerprint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.to_hex())
+        f.write_str(&self.0)
     }
 }
 
@@ -413,6 +409,15 @@ mod tests {
         let recorder = Recorder::new(Settings::default());
         recorder.switch(true);
         recorder
+    }
+
+    /// A group keeps its row across an update: the fingerprint of the parts is the one stored before.
+    #[test]
+    fn a_fingerprint_is_the_sha_256_of_its_parts_each_ended_by_a_zero_byte() {
+        assert_eq!(
+            Fingerprint::of(&["request", "", "src/a.rs:1"]).to_hex(),
+            "c05e0ae339b99286033f626256b8aa1ecb0bca2e71186f147d5f7bb5d7746e57"
+        );
     }
 
     #[test]

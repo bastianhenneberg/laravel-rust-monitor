@@ -24,7 +24,7 @@ use crate::Monitor;
 use crate::events::HeartbeatForgotten;
 use crate::health::Outside;
 use crate::masking;
-use crate::recorder::{Fingerprint, Occurrences, Place};
+use crate::recorder::{Fingerprint, NAME_LENGTH, Occurrences, Place};
 use crate::switch;
 use crate::viewer::{MonitorViewer, allowed};
 
@@ -41,8 +41,6 @@ const EVERY_MINUTE: &str = "* * * * *";
 const PING_TIMEOUT: SignedDuration = SignedDuration::from_secs(5);
 /// How often a queue that is reported as stalled gets another job, in case its last one was lost.
 const RESEND_WHILE_MISSED: SignedDuration = SignedDuration::from_hours(1);
-/// How many characters of a task's name are kept, as for the error groups.
-const NAME_LENGTH: usize = 240;
 /// How many outages of one sign of life are mailed within the hour from the first: one that flaps doesn't flood.
 const LAPSE_MAILS_AN_HOUR: i32 = 3;
 const LAPSE_MAILS_WITHIN: SignedDuration = SignedDuration::from_hours(1);
