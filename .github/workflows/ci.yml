@@ -77,6 +77,11 @@ jobs:
                       url: mysql://root:root@127.0.0.1:3306/laravel
                     - database: SQLite
                       url: sqlite:///tmp/monitor.sqlite?mode=rwc
+                      # laravel-rust 0.3.0 hands a test's SQLite copy to the next test before the last one's connection
+                      # to it has rolled back and closed. The next test reads, then wants to write, and SQLite refuses
+                      # at once instead of waiting, as waiting could deadlock: in parallel, a test now and then fails to
+                      # boot with "database is locked". One test at a time leaves the connection time to close.
+                      test_args: --test-threads=1
         services:
             mysql:
                 image: mysql:8.4
@@ -96,7 +101,7 @@ jobs:
                   toolchain: ${{ env.RUST_VERSION }}
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
             - name: Test
-              run: cargo test --all-features --locked
+              run: cargo test --all-features --locked -- ${{ matrix.test_args }}
 
     # The crate without its optional features: the core alone, as an application without Inertia or MCP gets it.
     core:
