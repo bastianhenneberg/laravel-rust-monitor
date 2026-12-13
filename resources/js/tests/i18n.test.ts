@@ -29,6 +29,12 @@ describe('the translation', () => {
         expect(translationIn('').locale).toBe('en');
     });
 
+    it('falls back to English for a language that is a name of every object', () => {
+        for (const locale of ['constructor', '__proto__', 'toString']) {
+            expect(translationIn(locale).t('monitor.overview.late', { count: 3 })).toBe('3 late');
+        }
+    });
+
     it('replaces each placeholder by its whole name', () => {
         const { t } = translationIn('en', { monitor: { overview: { late: ':count late, :counter so far' } } });
 

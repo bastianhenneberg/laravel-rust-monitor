@@ -48,7 +48,8 @@ long key and counts wrong ones, and the feature `mcp` runs on laravel-rust-mcp-a
 - The fingerprint of a group is laravel-rust-support's SHA-256 of the same bytes, so groups keep their rows; the
   crate no longer depends on `sha2`.
 - The pages find the language of a locale such as `pt_BR`, and a placeholder such as `:count` no longer replaces the
-  start of `:counter`.
+  start of `:counter`. A locale named like a property of every object, such as `constructor`, falls back to
+  English.
 
 ### Documentation
 
