@@ -242,7 +242,7 @@ What the monitor watches from inside can't report that the whole application sto
   // MonitorServiceProvider::<User>::new().ignore_route("/api/health")
   ```
 
-  It is closed, answering `404` as a path that doesn't exist, until `MONITOR_HEALTH_TOKEN` is set, and then to every request that doesn't send that key as its bearer token (`Authorization: Bearer …`), compared in constant time. Give it a long random key, such as `openssl rand -hex 32`; spaces and line breaks around it don't count. It answers whether the monitor is switched on or off. An open `/up` that only says the server answers, as Laravel's, is a one-line route of your own.
+  It is closed, answering `404` as a path that doesn't exist, until `MONITOR_HEALTH_TOKEN` is set, and then to every request that doesn't send that key as its bearer token (`Authorization: Bearer …`), compared in constant time. Give it a long random key, such as `openssl rand -hex 32`; spaces and line breaks around it don't count, and a key shorter than 32 characters keeps the application from starting. A client that sends ten wrong keys within a minute gets `429` with `Retry-After` until the minute is over, its key not compared; an IPv6 client counts by its `/64`. It answers whether the monitor is switched on or off. An open `/up` that only says the server answers, as Laravel's, is a one-line route of your own.
 
 ## Console
 

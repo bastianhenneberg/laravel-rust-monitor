@@ -13,7 +13,8 @@ use laravel::http::{Middleware, Next};
 #[cfg(feature = "ui")]
 use laravel::inertia;
 use laravel::prelude::*;
-use laravel_rust_support::{same_hash, sha256_hex};
+use laravel::rate_limit::{self, Limit};
+use laravel_rust_support::{ClientKey, same_hash, sha256_hex};
 use serde::Serialize;
 
 use crate::health::{self, Outside, Status};
@@ -62,17 +63,27 @@ impl<U: MonitorViewer> Middleware for MayMonitor<U> {
 /// ```
 ///
 /// It is closed, answering `404`, until `MONITOR_HEALTH_TOKEN` is set, and then to every request that doesn't send that
-/// key as its bearer token. It answers whether the monitor is switched on or off.
+/// key as its bearer token. The key must be at least 32 characters long, or the application doesn't start. Wrong keys
+/// count per client (an IPv6 address by its `/64`). It answers whether the monitor is switched on or off.
 ///
 /// # Errors
 ///
-/// `404` while it is closed to the request; when reading the monitor's tables fails.
+/// `404` while it is closed to the request; `429` with `Retry-After` once the client sent ten wrong keys within a minute;
+/// when reading the monitor's tables fails.
 pub async fn health(request: Request) -> laravel::Result<Response> {
     let config = laravel::config::config();
     let key = config.section::<Outside>().health_token().or_abort(404)?;
-    let given = request.bearer_token().or_abort(404)?;
-    let is_key = same_hash(&sha256_hex(key), &sha256_hex(given));
-    laravel::abort_unless(is_key, 404)?;
+    // Wrong keys count on their own, so over their limit no key is compared.
+    let failures = format!("monitor-health:{}", ClientKey::from(request.ip()));
+    let failure_limit = Limit::per_minute(FAILED_HEALTH_CHECKS_PER_MINUTE);
+    rate_limit::check(&failures, failure_limit).await??;
+    let is_key = request
+        .bearer_token()
+        .is_some_and(|given| same_hash(&sha256_hex(key), &sha256_hex(given)));
+    if !is_key {
+        rate_limit::hit(&failures, failure_limit).await?;
+        return Err(laravel::abort(404));
+    }
     let report = health::report().await?;
     let status = if report.status == Status::Fail { 503 } else { 200 };
     Ok(Json(report).with_status(status).with_headers([
@@ -80,6 +91,9 @@ pub async fn health(request: Request) -> laravel::Result<Response> {
         ("cache-control", "no-store"),
     ]))
 }
+
+/// Wrong keys a client may send the health endpoint within a minute.
+const FAILED_HEALTH_CHECKS_PER_MINUTE: u32 = 10;
 
 /// `GET /monitor`: the front page.
 ///

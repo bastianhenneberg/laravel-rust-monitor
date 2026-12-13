@@ -242,7 +242,7 @@ Was der Monitor von innen beobachtet, kann nicht melden, dass die ganze Anwendun
   // MonitorServiceProvider::<User>::new().ignore_route("/api/health")
   ```
 
-  Er ist geschlossen und antwortet `404` wie ein Pfad, den es nicht gibt, bis `MONITOR_HEALTH_TOKEN` gesetzt ist, und danach jeder Anfrage, die diesen Schlüssel nicht als Bearer-Token schickt (`Authorization: Bearer …`), verglichen in konstanter Zeit. Gib ihm einen langen Zufallsschlüssel, etwa `openssl rand -hex 32`; Leerzeichen und Zeilenumbrüche drumherum zählen nicht. Er antwortet, ob der Monitor ein- oder ausgeschaltet ist. Ein offenes `/up`, das nur sagt, dass der Server antwortet, wie das von Laravel, ist eine eigene Route mit einer Zeile.
+  Er ist geschlossen und antwortet `404` wie ein Pfad, den es nicht gibt, bis `MONITOR_HEALTH_TOKEN` gesetzt ist, und danach jeder Anfrage, die diesen Schlüssel nicht als Bearer-Token schickt (`Authorization: Bearer …`), verglichen in konstanter Zeit. Gib ihm einen langen Zufallsschlüssel, etwa `openssl rand -hex 32`; Leerzeichen und Zeilenumbrüche drumherum zählen nicht, und mit einem Schlüssel unter 32 Zeichen startet die Anwendung nicht. Ein Client, der in einer Minute zehn falsche Schlüssel schickt, bekommt bis zum Ende der Minute `429` mit `Retry-After`, ohne dass sein Schlüssel verglichen wird; ein IPv6-Client zählt nach seinem `/64`. Er antwortet, ob der Monitor ein- oder ausgeschaltet ist. Ein offenes `/up`, das nur sagt, dass der Server antwortet, wie das von Laravel, ist eine eigene Route mit einer Zeile.
 
 ## Konsole
 

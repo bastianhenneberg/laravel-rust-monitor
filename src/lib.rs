@@ -377,6 +377,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
     }
 
     async fn boot(&self, app: &Container) -> laravel::Result<()> {
+        laravel::config::config().section::<health::Outside>().check()?;
         let monitor = app.resolve::<Monitor>().await?;
         db::listen(move |query| hooks::query(&monitor, query));
         Ok(())

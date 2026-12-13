@@ -166,7 +166,23 @@ impl Outside {
             .map(str::trim)
             .filter(|token| !token.is_empty())
     }
+
+    /// Refuses a health key shorter than [`HEALTH_TOKEN_LENGTH`], so the application doesn't start with a key that can
+    /// be guessed.
+    pub(crate) fn check(&self) -> laravel::Result<()> {
+        match self.health_token() {
+            Some(token) if token.chars().count() < HEALTH_TOKEN_LENGTH => Err(laravel::Error::msg(format!(
+                "MONITOR_HEALTH_TOKEN must be at least {HEALTH_TOKEN_LENGTH} characters long; give it a long random \
+                 key, such as `openssl rand -hex 32`."
+            ))),
+            _ => Ok(()),
+        }
+    }
 }
+
+/// The shortest key the health endpoint takes: 32 hexadecimal characters hold 128 bits, the least OWASP ASVS asks of a
+/// secret token.
+pub(crate) const HEALTH_TOKEN_LENGTH: usize = 32;
 
 impl fmt::Debug for Outside {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

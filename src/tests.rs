@@ -2256,9 +2256,9 @@ async fn a_report_written_after_its_task_came_back_is_resolved_so_the_next_outag
     assert_eq!(to_ben(), 2);
 }
 
-const HEALTH_TOKEN: &str = "a-long-random-health-key";
+const HEALTH_TOKEN: &str = "a-long-random-health-key-of-the-tests";
 /// The key as an `.env` file may hold it, with a line break: the endpoint answers the key without it.
-const HEALTH_TOKEN_AS_WRITTEN: &str = concat!(" ", "a-long-random-health-key", "\n");
+const HEALTH_TOKEN_AS_WRITTEN: &str = concat!(" ", "a-long-random-health-key-of-the-tests", "\n");
 const PING_URL: &str = "https://hc-ping.example/5f1c2a4e-health";
 
 fn create_checked() -> Application {
@@ -2280,7 +2280,7 @@ async fn the_health_endpoint_is_closed_without_a_key(app: Application) {
 async fn the_health_endpoint_answers_only_its_key(app: Application) {
     app.get("/api/health").await.assert_not_found();
     app.get("/api/health")
-        .token("a-long-random-health-kez")
+        .token("a-long-random-health-key-of-the-test")
         .await
         .assert_not_found();
     app.get("/api/health").token("").await.assert_not_found();
@@ -2297,6 +2297,31 @@ async fn the_health_endpoint_answers_only_its_key(app: Application) {
         .assert_json_path("checks.database:responseTime.0.observedUnit", "ms")
         .assert_json_path("checks.jobs:failed.0.observedValue", 0);
 }
+
+#[laravel::test(app = create_checked)]
+async fn wrong_health_keys_are_answered_with_429_past_ten_a_minute(app: Application) {
+    for _ in 0..10 {
+        app.get("/api/health").token("a-guess").await.assert_not_found();
+    }
+
+    app.get("/api/health")
+        .token(HEALTH_TOKEN)
+        .await
+        .assert_status(429)
+        .assert_header_present("retry-after");
+    app.travel(1.minutes());
+    app.get("/api/health").token(HEALTH_TOKEN).await.assert_ok();
+}
+
+fn create_with_a_short_health_key() -> Application {
+    configure()
+        .with_envs([("MONITOR_HEALTH_TOKEN", "0123456789abcdef0123456789abcde")])
+        .create()
+}
+
+#[laravel::test(app = create_with_a_short_health_key)]
+#[should_panic(expected = "MONITOR_HEALTH_TOKEN must be at least 32 characters long")]
+fn an_application_with_a_short_health_key_doesnt_boot(_app: Application) {}
 
 #[laravel::test(app = create_checked)]
 async fn the_health_endpoint_fails_while_the_scheduler_is_late_and_warns_for_a_late_task(app: Application) {
