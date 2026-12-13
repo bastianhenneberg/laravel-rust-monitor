@@ -3,6 +3,63 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.9.0 – 2026-12-13
+
+An error is kept by its type and place unless the application asks for its message, the health endpoint takes only a
+long key and counts wrong ones, and the feature `mcp` runs on laravel-rust-mcp-access 0.9.
+
+### Upgrading
+
+1. Raise this dependency to `0.9`, and with `mcp` laravel-rust-mcp-access to `0.9` in the same step, together with every
+   other package of the application that runs on it, in its version for laravel-rust-mcp-access 0.9 (laravel-rust-audit
+   0.9, laravel-rust-authentication 0.15): with two versions of laravel-rust-mcp-access the application doesn't
+   compile.
+2. The monitor no longer keeps an error's message. To keep it as before, with its values masked, add
+   `.keep_error_messages()` to the provider; read its note first, as masking keeps every word that doesn't look like a
+   value. Messages kept before stay until their group fails again or is pruned; `UPDATE monitor_issues SET message =
+   ''` clears them at once.
+3. Give `MONITOR_HEALTH_TOKEN` at least 32 characters, such as `openssl rand -hex 32`: with a shorter key the
+   application doesn't start.
+4. `HealthSnapshot::db_ok` is `is_db_ok`, also in its JSON.
+5. `MenuItem` is laravel-rust-support's, re-exported here: it has the same fields, but is made with `MenuItem::new`.
+6. With `ui`, run `laravel monitor:ui`, then `laravel wayfinder:generate`.
+
+### Added
+
+- `MonitorServiceProvider::keep_error_messages`: keep the latest message of each error group, with its values masked.
+
+### Changed
+
+- Requires laravel-rust-mcp-access 0.9 with `mcp`, and laravel-rust-support 0.1.2.
+- An error group keeps its type and place in the code, not its message. Masking replaces only what looks like a value,
+  so a word such as a name, or a password written without a separator, stayed in the stored message. Groups without
+  a place are still told apart by their masked message, of which only the hash is stored. The error's page says that
+  the message isn't kept.
+- The health endpoint answers `429` with `Retry-After` to a client that sent ten wrong keys within a minute, without
+  comparing its key; an IPv6 client counts by its `/64`. A key shorter than 32 characters stops the boot.
+- `HealthSnapshot::db_ok` is called `is_db_ok`.
+- `MenuItem` is laravel-rust-support's, with the same fields but `#[non_exhaustive]`. The debug output of the
+  configuration says `[removed]` for a secret, as the other packages do.
+- The fingerprint of a group is laravel-rust-support's SHA-256 of the same bytes, so groups keep their rows; the
+  crate no longer depends on `sha2`.
+- The pages find the language of a locale such as `pt_BR`, and a placeholder such as `:count` no longer replaces the
+  start of `:counter`.
+
+### Documentation
+
+- The README follows the line of the packages: the steps "4. Connect users" and "5. What only your application
+  knows", and the sections "The routes", "Without Inertia" and "Configuration". It names the routes of the signs of
+  life, says that a viewer's id is an `i64`, and points to the Upgrading notes here.
+- docs.rs names the items of each feature; the README is compiled as a doctest. CI checks American spelling and
+  looks for unused crates and files.
+
+### Semver
+
+A minor release: the tools take laravel-rust-mcp-access's `McpHolder` and `Tool`, `db_ok` and `MenuItem` changed, an
+error's message is no longer kept unless asked for, and a short health key stops the boot. In hindsight, 0.6.1 should
+have been a minor release too: renaming the pages' prop `links` to `tabs` broke an application's TypeScript, although
+no Rust code.
+
 ## 0.8.0 – 2026-12-12
 
 Checks from outside the application, and the feature `mcp` runs on laravel-rust-mcp-access 0.8.
@@ -196,7 +253,7 @@ The package runs on laravel-rust 0.3, whose own database drivers replace sqlx.
 A minor release: the framework's types are part of the public API, and they are those of laravel-rust 0.3. Every
 function of the package and its signature stay.
 
-## [0.3.1] - 2026-12-09
+## 0.3.1 – 2026-12-09
 
 ### Fixed
 
@@ -209,7 +266,7 @@ function of the package and its signature stay.
 - The README says under Limitations that the switch holds `true` or `false`: the framework counts any other
   value stored for `monitor` in the `features` table as on. Change it only through the package or `laravel::feature`.
 
-## [0.3.0] - 2026-12-08
+## 0.3.0 – 2026-12-08
 
 Switched off, the monitor is gone, not only silent: its pages answer `404` and its tools are missing.
 
@@ -233,14 +290,14 @@ Switched off, the monitor is gone, not only silent: its pages answer `404` and i
   stays, and is there again once the monitor is on.
 - Requires laravel-rust-mcp-access 0.4 with `mcp`.
 
-## [0.2.1] - 2026-12-07
+## 0.2.1 – 2026-12-07
 
 ### Fixed
 
 - A new error group written while there is nobody to mail stays unannounced and is mailed the next time it fails,
   instead of never.
 
-## [0.2.0] - 2026-12-07
+## 0.2.0 – 2026-12-07
 
 Updating from 0.1.0: with the feature `mcp`, raise laravel-rust-mcp-access to `0.3` and laravel-rust-api-tokens to `0.3`
 along with it, and run `laravel migrate` for the column the API tokens gain. Without the feature nothing changes.
@@ -250,7 +307,7 @@ along with it, and run `laravel migrate` for the column the API tokens gain. Wit
 - The feature `mcp` takes laravel-rust-mcp-access 0.3. `mcp::tools` returns that package's `Tool`, so this is a
   breaking release for applications with the feature, though their code doesn't change.
 
-## [0.1.0] - 2026-12-06
+## 0.1.0 – 2026-12-06
 
 ### Added
 

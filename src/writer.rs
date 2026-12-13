@@ -64,6 +64,7 @@ pub(crate) async fn write(monitor: &Monitor) -> laravel::Result<Window> {
     Ok(window)
 }
 
+/// Writes the error groups of a window, adding to the occurrences of those already stored, then counts their hours.
 async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
     if issues.is_empty() {
         return Ok(());
@@ -111,7 +112,11 @@ async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, Occurrences>
             },
         )
         .await?;
+    count_hours(issues).await
+}
 
+/// Adds each group's occurrences to the count of the hour it failed last in.
+async fn count_hours(issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
     let fingerprints: Vec<String> = issues.keys().map(Fingerprint::to_hex).collect();
     let ids: Vec<(i64, String)> = db::table("monitor_issues")
         .select(["id", "fingerprint"])

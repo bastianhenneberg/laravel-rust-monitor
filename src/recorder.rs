@@ -105,10 +105,7 @@ pub(crate) struct Fingerprint(String);
 
 impl Fingerprint {
     pub(crate) fn of(parts: &[&str]) -> Self {
-        let input: Vec<u8> = parts
-            .iter()
-            .flat_map(|part| part.bytes().chain([0]))
-            .collect();
+        let input: Vec<u8> = parts.iter().flat_map(|part| part.bytes().chain([0])).collect();
         Self(sha256_hex(input))
     }
 
@@ -241,7 +238,11 @@ impl Recorder {
             Some(location) => Fingerprint::of(&[kind, name, location]),
             None => Fingerprint::of(&[kind, name, &exception_type, &masked]),
         };
-        let message = if self.settings.keep_messages { masked } else { String::new() };
+        let message = if self.settings.keep_messages {
+            masked
+        } else {
+            String::new()
+        };
         self.count_issue(
             fingerprint,
             Occurrences {

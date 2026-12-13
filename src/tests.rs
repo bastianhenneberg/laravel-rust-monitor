@@ -375,7 +375,8 @@ async fn a_slow_query_keeps_its_shape_and_where_it_was_built(app: Application) {
 #[laravel::test]
 async fn jobs_are_timed_and_a_failed_one_is_grouped_by_its_name() {
     let app = configure_with(MonitorServiceProvider::keep_error_messages)
-        .with_envs([("QUEUE_CONNECTION", "database")]).create();
+        .with_envs([("QUEUE_CONNECTION", "database")])
+        .create();
     app.scope(async || crate::activate().await.unwrap()).await;
 
     app.get("/dispatch").await.assert_ok();

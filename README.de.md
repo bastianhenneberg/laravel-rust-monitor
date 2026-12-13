@@ -33,7 +33,7 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 | --- | --- | --- |
 | `ui` | nein | Die Seiten, mit Inertia gerendert, ihre Props in Rust typisiert für `wayfinder:generate`, und `laravel monitor:ui`. Ohne es antworten dieselben Routen mit JSON. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Monitor` (`MonitorIssue`, `MonitorOverview`, …), für eine Anwendung, die eigene Seiten gegen das JSON schreibt. `ui` bringt es mit. |
-| `mcp` | nein | Die Werkzeuge des Monitors für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.8. |
+| `mcp` | nein | Die Werkzeuge des Monitors für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.9. |
 
 ## 1. Installieren
 
@@ -92,9 +92,9 @@ laravel migrate
 
 Das legt `monitor_issues`, `monitor_issue_counts`, `monitor_timings`, `monitor_queries` und `monitor_heartbeats` an.
 
-## 4. Sagen, wer hineinsehen darf
+## 4. Benutzer anbinden
 
-Implementiere `MonitorViewer` für deinen Benutzertyp. Der Monitor fragt ihn zuerst, auf jeder Seite, in jeder Funktion und jedem Werkzeug, damit ein entzogenes Recht sofort wirkt:
+Implementiere `MonitorViewer` für deinen Benutzertyp. Der Monitor fragt ihn zuerst, auf jeder Seite, in jeder Funktion und jedem Werkzeug, damit ein entzogenes Recht sofort wirkt. Er nimmt einen Benutzer mit einer `i64`-ID (`Authenticatable<Id = i64>`), wie `resolved_by` sie speichert: Eine Anwendung aus `laravel new --rust` hat `u64`-IDs, die PostgreSQL ohnehin nicht vorzeichenlos speichern kann, gib dem Model also `i64`.
 
 ```rust,ignore
 use laravel::mail::Address;
@@ -129,7 +129,9 @@ impl MonitorViewer for User {
 
 `with_locale` baut eine Mail in der Sprache des Empfängers, und `translate` gibt einen Text des Monitors in seiner Sprache, hier mit [`laravel-rust-localization`](https://crates.io/crates/laravel-rust-localization). Ohne sie sind Mails und Werkzeugbeschreibungen englisch. Die Schlüssel stehen in `MonitorText::KEYS`; ein Test in deiner Anwendung, der sie in beide Richtungen mit deinen Übersetzungsdateien vergleicht, hält beide beisammen.
 
-## 5. Seiten einhängen
+## 5. Was nur deine Anwendung weiß
+
+Wo die Seiten liegen und hinter welchem Präfix, entscheidest du:
 
 ```rust,ignore
 routing.web(|route| {
@@ -137,7 +139,7 @@ routing.web(|route| {
 });
 ```
 
-Unter dem Präfix, das du wählst, liegen `/monitor` (die Übersicht), `/monitor/issues` und `/monitor/issues/{issue}`, `POST` und `DELETE /monitor/issues/{issue}/resolution` (erledigen und wieder öffnen), `/monitor/routes`, `/monitor/queries` und `/monitor/jobs`. Gäste schicken sie über `Authenticate` des Frameworks zur Anmeldung, und allen, die `may_monitor` ablehnt, antworten sie mit `404`. Ein Client, der JSON verlangt, bekommt JSON, mit oder ohne `ui`. Die Mails verlinken auf diese Seiten, wo sie eingehängt sind.
+Unter dem Präfix, das du wählst, liegen `/monitor` (die Übersicht), `/monitor/issues` und `/monitor/issues/{issue}`, `POST` und `DELETE /monitor/issues/{issue}/resolution` (erledigen und wieder öffnen), `/monitor/routes`, `/monitor/queries`, `/monitor/jobs` und `/monitor/heartbeats` mit `DELETE /monitor/heartbeats/{heartbeat}` (ein Lebenszeichen nicht mehr beobachten); [Die Routen](#die-routen) sagt, was jede antwortet. Gäste schicken sie über `Authenticate` des Frameworks zur Anmeldung, und allen, die `may_monitor` ablehnt, antworten sie mit `404`. Ein Client, der JSON verlangt, bekommt JSON, mit oder ohne `ui`. Die Mails verlinken auf diese Seiten, wo sie eingehängt sind.
 
 ## 6. Einschalten
 
@@ -244,6 +246,23 @@ Was der Monitor von innen beobachtet, kann nicht melden, dass die ganze Anwendun
 
   Er ist geschlossen und antwortet `404` wie ein Pfad, den es nicht gibt, bis `MONITOR_HEALTH_TOKEN` gesetzt ist, und danach jeder Anfrage, die diesen Schlüssel nicht als Bearer-Token schickt (`Authorization: Bearer …`), verglichen in konstanter Zeit. Gib ihm einen langen Zufallsschlüssel, etwa `openssl rand -hex 32`; Leerzeichen und Zeilenumbrüche drumherum zählen nicht, und mit einem Schlüssel unter 32 Zeichen startet die Anwendung nicht. Ein Client, der in einer Minute zehn falsche Schlüssel schickt, bekommt bis zum Ende der Minute `429` mit `Retry-After`, ohne dass sein Schlüssel verglichen wird; ein IPv6-Client zählt nach seinem `/64`. Er antwortet, ob der Monitor ein- oder ausgeschaltet ist. Ein offenes `/up`, das nur sagt, dass der Server antwortet, wie das von Laravel, ist eine eigene Route mit einer Zeile.
 
+## Die Routen
+
+| Methode | Pfad | Mit `ui` | Als JSON |
+| --- | --- | --- | --- |
+| GET | `/monitor` | die Übersicht | die Zahlen des Zeitraums (`?period=hour`, `day`, `week`) |
+| GET | `/monitor/issues` | die Fehlergruppen | die Gruppen mit Filtern und Seiten |
+| GET | `/monitor/issues/{issue}` | eine Gruppe mit ihren Stunden | die Gruppe, ihr Zustand und ihre Stunden |
+| POST | `/monitor/issues/{issue}/resolution` | zurück, mit Toast | die Gruppe, erledigt |
+| DELETE | `/monitor/issues/{issue}/resolution` | zurück, mit Toast | die Gruppe, wieder offen |
+| GET | `/monitor/routes` | die Seiten nach Route | die Routen mit ihren Perzentilen |
+| GET | `/monitor/queries` | die langsamen Abfragen | die Abfragen nach ihrer Form |
+| GET | `/monitor/jobs` | die Jobs | die Jobs und die Gruppen der fehlgeschlagenen |
+| GET | `/monitor/heartbeats` | die Lebenszeichen | die Lebenszeichen |
+| DELETE | `/monitor/heartbeats/{heartbeat}` | zurück, mit Toast | das Lebenszeichen, nicht mehr beobachtet |
+
+`routes` hängt sie alle ein; der [Gesundheits-Endpunkt](#prüfungen-von-außen) ist `http::health` und wird für sich eingehängt. Ein Client, der JSON verlangt (`Accept: application/json`), bekommt immer JSON.
+
 ## Konsole
 
 | Befehl | Was er tut |
@@ -255,9 +274,22 @@ Was der Monitor von innen beobachtet, kann nicht melden, dass die ganze Anwendun
 | `monitor:compact` | Macht aus den Zehn-Minuten-Eimern einer Stunde aller Prozesse eine Zeile je Route und Job. Stündlich geplant. |
 | `monitor:ui` | Schreibt die Seiten nach `resources/js` (mit `ui`). |
 
+## Ohne Inertia
+
+Lass das Feature `ui` aus: Dieselben Routen antworten JSON für eigene Seiten (siehe [Die Routen](#die-routen)), und `report::overview`, `report::routes`, `report::queries`, `report::jobs`, `issue::list`, `issue::show` und `heartbeat::list` liefern dieselben Daten als Typen, jede fragt zuerst `may_monitor`. Mit `typescript` gibt es ihre Typen auch als TypeScript.
+
+## Konfiguration
+
+| Variable | Standard | Was sie tut |
+| --- | --- | --- |
+| `MONITOR_PING_URL` | keine | Die URL, die `monitor:heartbeat` jede Minute aufruft, der Totmannschalter eines Dienstes wie Healthchecks.io. |
+| `MONITOR_HEALTH_TOKEN` | keiner | Das Bearer-Token, das der Gesundheits-Endpunkt annimmt, mindestens 32 Zeichen; ohne antwortet der Endpunkt mit `404`. |
+
+Schwellen und Aufbewahrung sind Einstellungen des Providers, unter [2. Provider registrieren](#2-provider-registrieren).
+
 ## Aktualisieren
 
-Führe nach `cargo update` mit `ui` `laravel monitor:ui` aus, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis du es tust.
+Führe nach `cargo update` mit `ui` `laravel monitor:ui` aus, damit die Seiten in `resources/js` zur neuen Version passen; `assert_ui_current` schlägt fehl, bis du es tust. Eine neue Minor-Version sagt unter „Upgrading“ in CHANGELOG.md, was zu ändern ist.
 
 ## Grenzen
 
