@@ -6,7 +6,7 @@ This is a community package. It is not made, maintained or endorsed by Laravel. 
 
 **Early release.** This package is young, and its API may still change before 1.0. Versions follow semver: a change that breaks your code comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application. Report vulnerabilities privately as described in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-monitor/blob/main/SECURITY.md).
 
-```rust,ignore
+```rust
 use laravel_rust_monitor::MonitorServiceProvider;
 
 providers.add(MonitorServiceProvider::<User>::new().slow_route_after("/exports/*", 30.seconds()));
@@ -51,7 +51,7 @@ npx shadcn@latest add badge button
 
 ## 2. Register the provider
 
-```rust,ignore
+```rust
 use laravel::prelude::*;
 use laravel_rust_monitor::MonitorServiceProvider;
 
@@ -96,7 +96,7 @@ This creates `monitor_issues`, `monitor_issue_counts`, `monitor_timings`, `monit
 
 Implement `MonitorViewer` for your user type. The monitor asks it first on every page, function and tool, so that losing the right takes effect at once. It takes a user whose id is an `i64` (`Authenticatable<Id = i64>`), as `resolved_by` stores it: an application from `laravel new --rust` has `u64` ids, which PostgreSQL can't store unsigned anyway, so give the model `i64`.
 
-```rust,ignore
+```rust
 use laravel::mail::Address;
 use laravel_rust_localization::{in_locale_of, trans_choice, trans_with};
 use laravel_rust_monitor::{MonitorText, MonitorViewer};
@@ -133,7 +133,7 @@ impl MonitorViewer for User {
 
 Where the pages go, and behind which prefix, is yours to choose:
 
-```rust,ignore
+```rust
 routing.web(|route| {
     route.prefix("/admin").group(laravel_rust_monitor::routes::<User>);
 });
@@ -164,7 +164,7 @@ The command replaces and removes only files that start with its line `// Generat
 
 So that no update goes unnoticed, add a test:
 
-```rust,ignore
+```rust
 #[test]
 fn the_pages_of_the_packages_are_current() {
     laravel_rust_monitor::assert_ui_current("resources/js");
@@ -209,7 +209,7 @@ With `mcp`, `laravel_rust_monitor::mcp::tools(area)` gives the monitor's tools f
 
 Your token holder names the person behind a token through `MonitorHolder`. A holder who is no person, such as a service account, finds nothing, because resolving a group records who did it:
 
-```rust,ignore
+```rust
 use laravel_rust_monitor::mcp::MonitorHolder;
 
 impl MonitorHolder for User {
@@ -237,7 +237,7 @@ What the monitor watches from inside can't report that the whole application sto
 - **A dead man's switch.** With `MONITOR_PING_URL` set, such as the ping URL of a check at Healthchecks.io, Cronitor or Better Stack, `monitor:heartbeat` calls it with a `GET` each minute after it went through: the scheduler ran, the database answered and the signs of life were checked. A beat that failed sends none, nor does a monitor that is [switched off](#6-switch-it-on), so pause the check there too. When the pings stop, because the scheduler, the database or the whole server did, the service raises the alarm. A ping may take 5 seconds and follows no redirect. Its URL holds the check's key, so traces and logs name only its scheme and host.
 - **A health endpoint.** `laravel_rust_monitor::http::health` answers the application's health as `application/health+json`, in the format of [draft-inadarei-api-health-check](https://datatracker.ietf.org/doc/draft-inadarei-api-health-check/): `fail` and `503` when the database doesn't answer or the scheduler or a watched queue is late, `warn` and `200` when a scheduled task is late or the disk is at least 90 % full, else `pass` and `200`, with a check for each (`database:responseTime`, `jobs:waiting`, `jobs:failed`, `disk:utilization`, `scheduler:lastSeen`, `queue:lastSeen`, `task:lastSeen`) and `Cache-Control: no-store`. It costs five queries. Mount it among the API routes, as a checker has no session, and leave it out of the slow pages:
 
-  ```rust,ignore
+  ```rust
   routing.api(|route| {
       route.get("/health", laravel_rust_monitor::http::health);
   });

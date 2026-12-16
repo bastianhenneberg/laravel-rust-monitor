@@ -6,7 +6,7 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und em
 
 **Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md. Es ist bereits in einer echten Anwendung im Einsatz. Sicherheitslücken bitte vertraulich melden, wie in [SECURITY.md](https://github.com/bastianhenneberg/laravel-rust-monitor/blob/main/SECURITY.md) beschrieben.
 
-```rust,ignore
+```rust
 use laravel_rust_monitor::MonitorServiceProvider;
 
 providers.add(MonitorServiceProvider::<User>::new().slow_route_after("/exports/*", 30.seconds()));
@@ -51,7 +51,7 @@ npx shadcn@latest add badge button
 
 ## 2. Provider registrieren
 
-```rust,ignore
+```rust
 use laravel::prelude::*;
 use laravel_rust_monitor::MonitorServiceProvider;
 
@@ -96,7 +96,7 @@ Das legt `monitor_issues`, `monitor_issue_counts`, `monitor_timings`, `monitor_q
 
 Implementiere `MonitorViewer` für deinen Benutzertyp. Der Monitor fragt ihn zuerst, auf jeder Seite, in jeder Funktion und jedem Werkzeug, damit ein entzogenes Recht sofort wirkt. Er nimmt einen Benutzer mit einer `i64`-ID (`Authenticatable<Id = i64>`), wie `resolved_by` sie speichert: Eine Anwendung aus `laravel new --rust` hat `u64`-IDs, die PostgreSQL ohnehin nicht vorzeichenlos speichern kann, gib dem Model also `i64`.
 
-```rust,ignore
+```rust
 use laravel::mail::Address;
 use laravel_rust_localization::{in_locale_of, trans_choice, trans_with};
 use laravel_rust_monitor::{MonitorText, MonitorViewer};
@@ -133,7 +133,7 @@ impl MonitorViewer for User {
 
 Wo die Seiten liegen und hinter welchem Präfix, entscheidest du:
 
-```rust,ignore
+```rust
 routing.web(|route| {
     route.prefix("/admin").group(laravel_rust_monitor::routes::<User>);
 });
@@ -164,7 +164,7 @@ Der Befehl ersetzt und entfernt nur Dateien, die mit seiner Zeile `// Generated 
 
 Damit kein Update unbemerkt bleibt, füge einen Test hinzu:
 
-```rust,ignore
+```rust
 #[test]
 fn the_pages_of_the_packages_are_current() {
     laravel_rust_monitor::assert_ui_current("resources/js");
@@ -209,7 +209,7 @@ Mit `mcp` gibt `laravel_rust_monitor::mcp::tools(area)` die Werkzeuge des Monito
 
 Dein Token-Inhaber nennt über `MonitorHolder` die Person hinter einem Token. Ein Inhaber, der keine Person ist, etwa ein Dienstkonto, findet nichts, weil beim Erledigen einer Gruppe festgehalten wird, wer es war:
 
-```rust,ignore
+```rust
 use laravel_rust_monitor::mcp::MonitorHolder;
 
 impl MonitorHolder for User {
@@ -237,7 +237,7 @@ Was der Monitor von innen beobachtet, kann nicht melden, dass die ganze Anwendun
 - **Ein Totmannschalter.** Ist `MONITOR_PING_URL` gesetzt, etwa die Ping-URL einer Prüfung bei Healthchecks.io, Cronitor oder Better Stack, ruft `monitor:heartbeat` sie jede Minute mit `GET` auf, nachdem er durchgelaufen ist: Der Scheduler lief, die Datenbank antwortete und die Lebenszeichen wurden geprüft. Ein gescheiterter Lauf sendet keinen Ping, ebenso wenig ein [ausgeschalteter](#6-einschalten) Monitor, also pausiere die Prüfung dort mit. Bleiben die Pings aus, weil Scheduler, Datenbank oder der ganze Server stehen, schlägt der Dienst Alarm. Ein Ping darf 5 Sekunden dauern und folgt keiner Weiterleitung. Seine URL enthält den Schlüssel der Prüfung, darum nennen Traces und Logs nur ihr Schema und ihren Host.
 - **Ein Health-Endpunkt.** `laravel_rust_monitor::http::health` beantwortet den Zustand der Anwendung als `application/health+json` im Format von [draft-inadarei-api-health-check](https://datatracker.ietf.org/doc/draft-inadarei-api-health-check/): `fail` und `503`, wenn die Datenbank nicht antwortet oder der Scheduler oder eine beobachtete Queue zu spät ist, `warn` und `200`, wenn eine geplante Aufgabe zu spät ist oder die Platte zu mindestens 90 % voll, sonst `pass` und `200`, mit einer Prüfung für jedes (`database:responseTime`, `jobs:waiting`, `jobs:failed`, `disk:utilization`, `scheduler:lastSeen`, `queue:lastSeen`, `task:lastSeen`) und `Cache-Control: no-store`. Er kostet fünf Abfragen. Häng ihn unter die API-Routen, denn ein Prüfer hat keine Sitzung, und nimm ihn aus den langsamen Seiten heraus:
 
-  ```rust,ignore
+  ```rust
   routing.api(|route| {
       route.get("/health", laravel_rust_monitor::http::health);
   });

@@ -385,6 +385,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
     }
 }
 
-#[cfg(doctest)]
-#[doc = include_str!("../README.md")]
-struct ReadmeDoctests;
+// The README's examples need an application, so they compile without running, and with the pages and the MCP tools.
+#[doc = include_str!("../docs/readme-examples.md")]
+#[cfg(all(doctest, feature = "ui", feature = "mcp"))]
+struct ReadmeExamples;
