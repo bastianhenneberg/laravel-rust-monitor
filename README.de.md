@@ -65,7 +65,7 @@ Application::configure().with_providers(|providers| {
 });
 ```
 
-Ohne Einstellungen ist eine Seite ab 1 s langsam, eine Abfrage ab 100 ms und ein Job ab 5 s; `/up` und die Tabellen des Frameworks (`jobs`, `sessions`, `cache`, `cache_locks`) bleiben außen vor; Messungen bleiben 14 Tage, der Verlauf der Fehler 30.
+Ohne Einstellungen ist eine Seite ab 1 s langsam, eine Abfrage ab 100 ms und ein Job ab 5 s; `/up`, die Routen von laravel-rust-devtools (`/_devtools-routes`) und die Tabellen des Frameworks (`jobs`, `sessions`, `cache`, `cache_locks`) bleiben außen vor; Messungen bleiben 14 Tage, der Verlauf der Fehler 30.
 
 | Einstellung | Was sie tut |
 | --- | --- |

@@ -65,7 +65,7 @@ Application::configure().with_providers(|providers| {
 });
 ```
 
-Without settings, a page is slow from 1 s, a query from 100 ms and a job from 5 s; `/up` and the framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`) are left out; measurements are kept for 14 days, the history of errors for 30.
+Without settings, a page is slow from 1 s, a query from 100 ms and a job from 5 s; `/up`, the routes of laravel-rust-devtools (`/_devtools-routes`) and the framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`) are left out; measurements are kept for 14 days, the history of errors for 30.
 
 | Setting | What it does |
 | --- | --- |

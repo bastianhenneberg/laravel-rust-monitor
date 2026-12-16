@@ -46,6 +46,8 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
                 route.get("/users/{user}", async || "a user");
                 route.get("/health/ping", async || "pong");
                 route.get("/up", async || "up");
+                route.get("/_devtools-routes/api/traces/{id}/summary", async || "a summary");
+                route.get("/_devtools-routes/api/traces/{id}", fail);
                 route.get("/fail", fail);
                 route.get("/broken-1", async || -> laravel::Result<&'static str> {
                     Err(std::io::Error::other("broken").into())
@@ -247,6 +249,7 @@ async fn unmatched_and_ignored_routes_are_not_counted(app: Application) {
     app.get("/nothing-here").await.assert_not_found();
     app.get("/up").await.assert_ok();
     app.get("/health/ping").await.assert_ok();
+    app.get("/_devtools-routes/api/traces/7/summary").await.assert_ok();
 
     assert!(
         recorded(&app)
@@ -255,6 +258,17 @@ async fn unmatched_and_ignored_routes_are_not_counted(app: Application) {
             .values()
             .all(|bucket| bucket.requests.is_empty())
     );
+}
+
+#[laravel::test(app = create)]
+async fn the_errors_of_an_ignored_route_are_still_counted(app: Application) {
+    crate::activate().await.unwrap();
+
+    app.get("/_devtools-routes/api/traces/7").await.assert_server_error();
+
+    let window = recorded(&app).await;
+    assert!(window.buckets.values().all(|bucket| bucket.requests.is_empty()));
+    assert_eq!(window.issues.len(), 1);
 }
 
 #[laravel::test(app = create)]

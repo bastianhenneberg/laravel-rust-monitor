@@ -29,7 +29,11 @@ impl Default for Settings {
             slow_routes: Vec::new(),
             slow_query: Duration::from_millis(100),
             slow_job: Duration::from_secs(5),
-            ignored_routes: vec!["/up".to_owned()],
+            // The routes of laravel-rust-devtools, which it serves at `/_devtools` from `/_devtools-routes`: the
+            // toolbar's own requests aren't the application's pages.
+            ignored_routes: ["/up", "/_devtools-routes", "/_devtools-routes/*"]
+                .map(str::to_owned)
+                .to_vec(),
             // The framework's own bookkeeping: polling the queue and reading the session are slow when the
             // database is busy, which the application's own queries show better.
             ignored_tables: ["jobs", "sessions", "cache", "cache_locks"].map(str::to_owned).to_vec(),
@@ -96,6 +100,17 @@ mod tests {
         assert_eq!(settings.slow_request_threshold("/users"), Duration::from_secs(1));
         assert!(settings.ignores_route("/up"));
         assert!(!settings.ignores_route("/upload"));
+    }
+
+    #[test]
+    fn the_developer_tools_requests_are_left_out() {
+        let settings = Settings::default();
+
+        assert!(settings.ignores_route("/_devtools-routes"));
+        assert!(settings.ignores_route("/_devtools-routes/api/traces/{id}/summary"));
+        assert!(!settings.ignores_route("/devtools"));
+        assert!(!settings.ignores_route("/_devtoolsx"));
+        assert!(!settings.ignores_route("/_devtools_reports/{report}"));
     }
 
     #[test]
