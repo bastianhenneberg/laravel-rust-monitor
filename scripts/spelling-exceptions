@@ -1,0 +1,2 @@
+# The test of the English texts names the British spellings it looks for.
+skip resources/js/tests/i18n.test.ts
