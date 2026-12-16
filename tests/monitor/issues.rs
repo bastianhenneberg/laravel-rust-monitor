@@ -284,17 +284,32 @@ async fn switched_off_the_monitor_is_gone_and_comes_back_with_what_it_kept(app: 
 async fn the_upgrade_note_clears_the_messages_of_errors_only(_app: Application) -> laravel::Result<()> {
     let changelog = include_str!("../../CHANGELOG.md");
     let clearing = changelog
-        .split("```sql\n")
+        .split("\n## 0.9.0")
         .nth(1)
+        .and_then(|section| section.split("\n## ").next())
+        .and_then(|section| section.split("```sql\n").nth(1))
         .and_then(|rest| rest.split("```").next())
         .map(|statement| statement.lines().map(str::trim).collect::<Vec<_>>().join(" "))
         .expect("the upgrade note for 0.9 shows its statement");
     let error = issue("GET /orders/{order}", 1).await?;
-    let lapse = issue("orders:sync", 1).await?;
+    let error_of_a_module_named_monitor = issue("GET /orders", 1).await?;
     db::table("monitor_issues")
-        .filter(db::col("id").eq(lapse))
-        .update(db::values! { kind: "task", exception_type: "monitor::TaskMissed", message: "0 * * * *" })
+        .filter(db::col("id").eq(error_of_a_module_named_monitor))
+        .update(db::values! { exception_type: "monitor::orders::SyncFailed" })
         .await?;
+    let mut lapses = Vec::new();
+    for exception_type in [
+        "monitor::SchedulerStopped",
+        "monitor::QueueStalled",
+        "monitor::TaskMissed",
+    ] {
+        let lapse = issue("orders:sync", 1).await?;
+        db::table("monitor_issues")
+            .filter(db::col("id").eq(lapse))
+            .update(db::values! { kind: "task", exception_type: exception_type, message: "0 * * * *" })
+            .await?;
+        lapses.push(lapse);
+    }
 
     db::default_connection()?
         .query(db::AssertSqlSafe(clearing))
@@ -307,7 +322,10 @@ async fn the_upgrade_note_clears_the_messages_of_errors_only(_app: Application) 
             .value::<String>("message")
     };
     assert_eq!(message(error).await?.as_deref(), Some(""));
-    assert_eq!(message(lapse).await?.as_deref(), Some("0 * * * *"));
+    assert_eq!(message(error_of_a_module_named_monitor).await?.as_deref(), Some(""));
+    for lapse in lapses {
+        assert_eq!(message(lapse).await?.as_deref(), Some("0 * * * *"));
+    }
 
     Ok(())
 }

@@ -1,0 +1,2 @@
+# A test key in the history before it was marked `gitleaks:allow`: a fixed value of 31 characters, never a secret.
+f3a258c08425ba9099988724a63255bf973de677:src/tests.rs:generic-api-key:2318

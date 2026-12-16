@@ -3,6 +3,33 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.10.0 – 2026-12-16
+
+The feature `mcp` runs on laravel-rust-mcp-access 0.10.
+
+### Upgrading
+
+1. Raise this dependency to `0.10`, and with `mcp` laravel-rust-mcp-access to `0.10` in the same step, following the
+   "Upgrading" part of its changelog, together with every other package of the application that runs on it, in its
+   version for laravel-rust-mcp-access 0.10 (laravel-rust-authentication 0.16, laravel-rust-audit 0.10): with two
+   versions of laravel-rust-mcp-access the application doesn't compile.
+2. A `MonitorHolder` is an `McpHolder`, whose `may_reach` now takes a `Reach` as its second argument.
+3. laravel-rust-mcp-access 0.10 runs a writing tool again when the database ends it for a conflict with another call.
+   The tools that resolve or reopen an error group and forget a sign of life dispatch `IssueResolved`,
+   `IssueReopened` and `HeartbeatForgotten` in their transaction. A listener registered with `at_dispatch` runs with
+   every attempt: what it does outside the database, such as sending a mail, belongs in `db::after_commit`. Other
+   listeners run once, after the commit.
+
+### Changed
+
+- Requires laravel-rust-mcp-access 0.10 with `mcp`.
+
+### Documentation
+
+- The statement in the upgrade note for 0.9 that clears the kept messages names the three types of a missed sign of
+  life instead of every type starting with `monitor::`, which also matched an error of an application module called
+  `monitor`.
+
 ## 0.9.0 – 2026-12-13
 
 An error is kept by its type and place unless the application asks for its message, the health endpoint takes only a
@@ -20,7 +47,8 @@ long key and counts wrong ones, and the feature `mcp` runs on laravel-rust-mcp-a
    what late signs of life note, their schedule:
 
    ```sql
-   UPDATE monitor_issues SET message = '' WHERE exception_type NOT LIKE 'monitor::%';
+   UPDATE monitor_issues SET message = ''
+   WHERE exception_type NOT IN ('monitor::SchedulerStopped', 'monitor::QueueStalled', 'monitor::TaskMissed');
    ```
 3. Give `MONITOR_HEALTH_TOKEN` at least 32 characters, such as `openssl rand -hex 32`: with a shorter key the
    application doesn't start.
