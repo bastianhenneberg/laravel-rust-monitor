@@ -2173,10 +2173,21 @@ struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
 
 impl Log {
     fn capture(&self) -> tracing::subscriber::DefaultGuard {
-        tracing::subscriber::set_default(
+        capture_on_this_thread(
             tracing_subscriber::fmt()
                 .with_writer(self.clone())
                 .with_ansi(false)
+                .finish(),
+        )
+    }
+
+    fn capture_every_level_and_span(&self) -> tracing::subscriber::DefaultGuard {
+        capture_on_this_thread(
+            tracing_subscriber::fmt()
+                .with_writer(self.clone())
+                .with_ansi(false)
+                .with_max_level(tracing::Level::TRACE)
+                .with_span_events(tracing_subscriber::fmt::format::FmtSpan::NEW)
                 .finish(),
         )
     }
@@ -2203,6 +2214,54 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
     fn make_writer(&'a self) -> Self {
         self.clone()
     }
+}
+
+/// While one subscriber is set, tracing asks the thread that first reaches a span or event whether anyone wants it, and
+/// keeps the answer for every thread: a test on another thread that logs nothing would leave this capture blind to it.
+/// A global subscriber that wants nothing yet asks to be asked again keeps tracing asking each thread its own.
+fn capture_on_this_thread(subscriber: impl tracing::Subscriber + Send + Sync) -> tracing::subscriber::DefaultGuard {
+    static ASK_EACH_THREAD: std::sync::Once = std::sync::Once::new();
+    ASK_EACH_THREAD.call_once(|| tracing::subscriber::set_global_default(AskEachThread).unwrap());
+    tracing::subscriber::set_default(subscriber)
+}
+
+struct AskEachThread;
+
+impl tracing::Subscriber for AskEachThread {
+    fn register_callsite(&self, _: &'static tracing::Metadata<'static>) -> tracing::subscriber::Interest {
+        tracing::subscriber::Interest::sometimes()
+    }
+
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        false
+    }
+
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, _: &tracing::Event<'_>) {}
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+#[test]
+fn a_capture_sees_what_another_thread_logged_first() {
+    let log = Log::default();
+    let capturing = log.capture();
+    let log_a_line = || tracing::info!("seen by the capture");
+
+    std::thread::spawn(log_a_line).join().unwrap();
+    log_a_line();
+
+    drop(capturing);
+    assert!(log.text().contains("seen by the capture"), "{}", log.text());
 }
 
 #[laravel::test(app = create_watching)]
@@ -2440,14 +2499,7 @@ async fn the_ping_url_stays_out_of_every_log_line(_app: Application) {
     let _http = client::fake();
     crate::activate().await.unwrap();
     let log = Log::default();
-    let capturing = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_writer(log.clone())
-            .with_ansi(false)
-            .with_max_level(tracing::Level::TRACE)
-            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::NEW)
-            .finish(),
-    );
+    let capturing = log.capture_every_level_and_span();
 
     crate::heartbeat::beat().await.unwrap();
 
