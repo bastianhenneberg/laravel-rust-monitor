@@ -3,6 +3,20 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.10.1 – 2026-12-16
+
+### Changed
+
+- The routes of laravel-rust-devtools, which it serves at `/_devtools` from `/_devtools-routes`, are left out of the
+  timings by default, next to `/up`: its toolbar's own requests, such as each trace's summary, no longer show up among
+  the slowest pages. Their errors still count, as on every route left out; `ignore_route` adds more as before.
+
+### Documentation
+
+- The README's examples compile as doctests instead of being `ignore`d: `docs/readme-examples.md` has each one with
+  what it needs around it, and `tests/readme.rs` keeps both READMEs showing the same code. The crate ships the file,
+  so its doctests compile from the published crate too.
+
 ## 0.10.0 – 2026-12-16
 
 The feature `mcp` runs on laravel-rust-mcp-access 0.10.
