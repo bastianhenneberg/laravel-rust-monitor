@@ -3,7 +3,7 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.11.2 – 2026-12-17
 
 Nothing changes in how you use the crate.
 
