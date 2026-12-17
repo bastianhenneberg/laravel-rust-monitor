@@ -34,6 +34,20 @@ pub(crate) fn logged(result: laravel::Result<()>) {
     }
 }
 
+/// Runs `work` in a task of its own, which starts at the foot of a worker thread's stack instead of deep in the
+/// scheduler's frames. In a debug build of laravel-rust 0.4 those take most of the 2 MiB a worker thread has, and the
+/// monitor's writes, its mails and a job the `sync` queue runs at once went past it.
+pub(crate) async fn in_own_task(
+    work: impl Future<Output = laravel::Result<()>> + Send + 'static,
+) -> laravel::Result<()> {
+    laravel::task::spawn(work).await?
+}
+
+/// [`in_own_task`], with what went wrong [`logged`].
+pub(crate) async fn logged_in_own_task(work: impl Future<Output = laravel::Result<()>> + Send + 'static) {
+    logged(in_own_task(work).await);
+}
+
 /// Writes what was counted, then mails about new error groups.
 pub(crate) async fn flush<U: MonitorViewer>() -> laravel::Result<()> {
     let monitor = laravel::resolve::<Monitor>().await?;

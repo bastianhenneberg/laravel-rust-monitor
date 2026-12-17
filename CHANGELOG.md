@@ -18,6 +18,14 @@ All notable changes to this crate are documented here. The format follows
   application builds one copy of it instead of two. A task is due when it was before, a task that names both days of
   the month and days of the week on either, as the scheduler runs it.
 
+### Fixed
+
+- In a debug build, the scheduler no longer overflows its stack when a scheduled task fails, or when the monitor's own
+  task runs the queue's sign of life at once on the `sync` queue. laravel-rust 0.4 runs a task and its events in frames
+  that take most of the 2 MiB of a runtime's worker thread there. The monitor's listeners on the scheduler's events
+  and its own task now run their work, noting a task, writing what it counted and its mails, in a task of their own,
+  which starts at the foot of the stack.
+
 ### Documentation
 
 - The examples of the crate's documentation compile as doctests instead of being `ignore`d: the provider, `routes`,

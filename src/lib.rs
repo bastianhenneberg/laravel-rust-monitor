@@ -323,7 +323,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
             .on_one_runner();
         app.schedule().command("monitor:compact").hourly_at(7).on_one_runner();
         app.schedule()
-            .call(heartbeat::beat)
+            .call(async || writer::in_own_task(heartbeat::beat()).await)
             .name(heartbeat::HEARTBEAT_TASK)
             .every_minute();
 
@@ -351,29 +351,29 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         let starting = monitor.clone();
         app.events().listen(move |event: Event<ScheduledTaskStarting>| {
             let monitor = starting.clone();
-            async move {
+            writer::logged_in_own_task(async move {
                 writer::logged(switch::follow_switch().await);
-                writer::logged(heartbeat::seen(&monitor, &event.task, true).await);
-            }
+                heartbeat::seen(&monitor, &event.task, true).await
+            })
         });
         let skipped = monitor.clone();
         app.events().listen(move |event: Event<ScheduledTaskSkipped>| {
             let monitor = skipped.clone();
-            async move { writer::logged(heartbeat::seen(&monitor, &event.task, false).await) }
+            writer::logged_in_own_task(async move { heartbeat::seen(&monitor, &event.task, false).await })
         });
         app.events().listen(|event: Event<ScheduledTaskFinished>| async move {
             if event.result.error.is_none() {
-                writer::logged(writer::flush::<U>().await);
+                writer::logged_in_own_task(writer::flush::<U>()).await;
             }
         });
         let task_failed = monitor;
         app.events().listen(move |event: Event<ScheduledTaskFailed>| {
             hooks::task_failed(&task_failed, &event);
             let monitor = task_failed.clone();
-            async move {
+            writer::logged_in_own_task(async move {
                 writer::logged(heartbeat::seen(&monitor, &event.result.task, false).await);
-                writer::logged(writer::flush::<U>().await);
-            }
+                writer::flush::<U>().await
+            })
         });
 
         app.ticks()
