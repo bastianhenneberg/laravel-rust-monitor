@@ -33,6 +33,20 @@ use pages::{
     QueriesPage, ReportAsked, RoutesPage, listed,
 };
 
+/// `$data` as JSON to a client that asks for JSON, and to every client without the `ui` feature;
+/// otherwise the page `$page` makes of it. A macro, because the pages exist only with that feature.
+macro_rules! page_or_json {
+    ($request:ident, $data:ident => $page:expr) => {{
+        #[cfg(feature = "ui")]
+        if !$request.wants_json() {
+            return Ok($page.render().into_response());
+        }
+        #[cfg(not(feature = "ui"))]
+        let _ = $request;
+        Ok(Json($data).into_response())
+    }};
+}
+
 /// Lets only someone who may look at the monitor through, before a route reads its input: `404` for everyone else.
 /// Behind the framework's `Authenticate`, which sends a guest to the login.
 pub(crate) struct MayMonitor<U>(PhantomData<fn() -> U>);
@@ -109,17 +123,10 @@ pub async fn overview<U: MonitorViewer>(
     request: Request,
 ) -> laravel::Result<Response> {
     let overview = report::overview(&*viewer, filter.period.unwrap_or_default()).await?;
-    #[cfg(feature = "ui")]
-    if !request.wants_json() {
-        let page = OverviewPage {
-            overview,
-            tabs: Links::of::<U>()?,
-        };
-        return Ok(page.render().into_response());
-    }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
-    Ok(Json(overview).into_response())
+    page_or_json!(request, overview => OverviewPage {
+        overview,
+        tabs: Links::of::<U>()?,
+    })
 }
 
 /// `GET /monitor/issues`: the error groups, open ones unless asked otherwise.
@@ -133,10 +140,9 @@ pub async fn issues<U: MonitorViewer>(
     request: Request,
 ) -> laravel::Result<Response> {
     let found = issue::list(&*viewer, &filter).await?.with_query_string();
-    #[cfg(feature = "ui")]
-    if !request.wants_json() {
+    page_or_json!(request, found => {
         let (pages, issues) = Pages::of(found);
-        let page = IssuesPage {
+        IssuesPage {
             issues: listed::<U>(issues)?,
             pages,
             query: IssuesAsked {
@@ -146,12 +152,8 @@ pub async fn issues<U: MonitorViewer>(
             statuses: [IssueStatus::Open, IssueStatus::Resolved, IssueStatus::All],
             kinds: [IssueKind::Request, IssueKind::Job, IssueKind::Task],
             tabs: Links::of::<U>()?,
-        };
-        return Ok(page.render().into_response());
-    }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
-    Ok(Json(found).into_response())
+        }
+    })
 }
 
 /// `GET /monitor/issues/{issue}`: one group with its hourly history.
@@ -165,21 +167,14 @@ pub async fn issue<U: MonitorViewer>(
     request: Request,
 ) -> laravel::Result<Response> {
     let detail = issue::show(&*viewer, id).await?;
-    #[cfg(feature = "ui")]
-    if !request.wants_json() {
-        let page = IssuePage {
-            place: detail.issue.place(),
-            resolution: route!(resolve::<U>, id)?,
-            issue: detail.issue,
-            state: detail.state,
-            hours: detail.hours,
-            tabs: Links::of::<U>()?,
-        };
-        return Ok(page.render().into_response());
-    }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
-    Ok(Json(detail).into_response())
+    page_or_json!(request, detail => IssuePage {
+        place: detail.issue.place(),
+        resolution: route!(resolve::<U>, id)?,
+        issue: detail.issue,
+        state: detail.state,
+        hours: detail.hours,
+        tabs: Links::of::<U>()?,
+    })
 }
 
 /// `POST /monitor/issues/{issue}/resolution`: the group is resolved by the person asking.
@@ -221,18 +216,11 @@ pub async fn routes<U: MonitorViewer>(
     request: Request,
 ) -> laravel::Result<Response> {
     let routes = report::routes(&*viewer, &filter).await?;
-    #[cfg(feature = "ui")]
-    if !request.wants_json() {
-        let page = RoutesPage {
-            routes,
-            query: ReportAsked::from(&filter),
-            tabs: Links::of::<U>()?,
-        };
-        return Ok(page.render().into_response());
-    }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
-    Ok(Json(routes).into_response())
+    page_or_json!(request, routes => RoutesPage {
+        routes,
+        query: ReportAsked::from(&filter),
+        tabs: Links::of::<U>()?,
+    })
 }
 
 /// `GET /monitor/queries`: the slow queries.
@@ -246,18 +234,11 @@ pub async fn queries<U: MonitorViewer>(
     request: Request,
 ) -> laravel::Result<Response> {
     let queries = report::queries(&*viewer, filter.period.unwrap_or_default()).await?;
-    #[cfg(feature = "ui")]
-    if !request.wants_json() {
-        let page = QueriesPage {
-            queries,
-            query: ReportAsked::from(&filter),
-            tabs: Links::of::<U>()?,
-        };
-        return Ok(page.render().into_response());
-    }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
-    Ok(Json(queries).into_response())
+    page_or_json!(request, queries => QueriesPage {
+        queries,
+        query: ReportAsked::from(&filter),
+        tabs: Links::of::<U>()?,
+    })
 }
 
 /// `GET /monitor/jobs`: the jobs with their percentiles, and the groups of failed jobs.
@@ -271,19 +252,12 @@ pub async fn jobs<U: MonitorViewer>(
     request: Request,
 ) -> laravel::Result<Response> {
     let report = report::jobs(&*viewer, &filter).await?;
-    #[cfg(feature = "ui")]
-    if !request.wants_json() {
-        let page = JobsPage {
-            jobs: report.jobs,
-            failing: listed::<U>(report.failing)?,
-            query: ReportAsked::from(&filter),
-            tabs: Links::of::<U>()?,
-        };
-        return Ok(page.render().into_response());
-    }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
-    Ok(Json(report).into_response())
+    page_or_json!(request, report => JobsPage {
+        jobs: report.jobs,
+        failing: listed::<U>(report.failing)?,
+        query: ReportAsked::from(&filter),
+        tabs: Links::of::<U>()?,
+    })
 }
 
 /// `GET /monitor/heartbeats`: the signs of life of the scheduler, the watched queues and the scheduled tasks.
@@ -293,28 +267,21 @@ pub async fn jobs<U: MonitorViewer>(
 /// `404` to someone who may not look at the monitor.
 pub async fn heartbeats<U: MonitorViewer>(viewer: Authenticated<U>, request: Request) -> laravel::Result<Response> {
     let heartbeats = heartbeat::list(&*viewer).await?;
-    #[cfg(feature = "ui")]
-    if !request.wants_json() {
-        let page = HeartbeatsPage {
-            heartbeats: heartbeats
-                .into_iter()
-                .map(|heartbeat| {
-                    Ok(ListedHeartbeat {
-                        forget: heartbeat
-                            .forgettable
-                            .then(|| route!(forget_heartbeat::<U>, heartbeat.id))
-                            .transpose()?,
-                        heartbeat,
-                    })
+    page_or_json!(request, heartbeats => HeartbeatsPage {
+        heartbeats: heartbeats
+            .into_iter()
+            .map(|heartbeat| {
+                Ok(ListedHeartbeat {
+                    forget: heartbeat
+                        .forgettable
+                        .then(|| route!(forget_heartbeat::<U>, heartbeat.id))
+                        .transpose()?,
+                    heartbeat,
                 })
-                .collect::<laravel::Result<_>>()?,
-            tabs: Links::of::<U>()?,
-        };
-        return Ok(page.render().into_response());
-    }
-    #[cfg(not(feature = "ui"))]
-    let _ = request;
-    Ok(Json(heartbeats).into_response())
+            })
+            .collect::<laravel::Result<_>>()?,
+        tabs: Links::of::<U>()?,
+    })
 }
 
 /// `DELETE /monitor/heartbeats/{heartbeat}`: the sign of life is no longer watched, until it comes again.

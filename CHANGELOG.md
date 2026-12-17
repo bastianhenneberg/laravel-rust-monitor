@@ -3,6 +3,14 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+Nothing changes in how you use the crate.
+
+### Changed
+
+- The routes that answer with a page or JSON decide that in one place.
+
 ## 0.11.1 – 2026-12-17
 
 ### Fixed
