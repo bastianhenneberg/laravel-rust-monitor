@@ -2216,8 +2216,9 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
     }
 }
 
-/// While one subscriber is set, tracing asks the thread that first reaches a span or event whether anyone wants it, and
-/// keeps the answer for every thread: a test on another thread that logs nothing would leave this capture blind to it.
+/// While at most one subscriber is set, tracing asks the thread that first reaches a span or event whether anyone wants
+/// it, and keeps the answer for every thread: a test on another thread that logs nothing would leave this capture blind
+/// to it.
 /// A global subscriber that wants nothing yet asks to be asked again keeps tracing asking each thread its own.
 fn capture_on_this_thread(subscriber: impl tracing::Subscriber + Send + Sync) -> tracing::subscriber::DefaultGuard {
     static ASK_EACH_THREAD: std::sync::Once = std::sync::Once::new();

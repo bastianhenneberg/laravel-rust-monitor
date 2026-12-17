@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-monitor"
-version = "0.10.1"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, signs of life of scheduler, queues and tasks, a mail on a new error."
@@ -33,11 +33,9 @@ features = ["laravel-rust/database-postgres"]
 # laravel::db::migrations! loads the migrations, no `mod` line does.
 [package.metadata.cargo-shear]
 ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs", "docs/doctests/*.rs"]
-# Only in the README's doctests, which cargo-shear doesn't read; see the dev-dependency's comment.
-ignored = ["laravel-rust-localization"]
 
 [dependencies]
-laravel-rust = { version = "0.3.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.4.0", default-features = false, features = ["database"] }
 # serde (MIT/Apache-2.0) comes with the framework: the types the monitor answers with are serialized as JSON.
 serde = { version = "1", features = ["derive"] }
 # What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
@@ -48,7 +46,7 @@ laravel-rust-support = "0.1.2"
 # cronexpr (Apache-2.0), the crate and version the framework's scheduler finds a task's next run with, so it adds no
 # code to an application: the monitor reads when a scheduled task is due next from the cron expression the scheduler
 # reports with each run.
-cronexpr = "1.7"
+cronexpr = "2"
 # The framework runs on tokio (MIT) and brings it: a task-local value tells the error reporter which request it is
 # in. The framework's context can't, as it travels on into the jobs a request dispatches. Its mutex keeps one write at
 # a time across an await.
@@ -60,10 +58,10 @@ tracing = "0.1"
 ts-rs = { version = "12", optional = true }
 # The props of the pages as typed structs (MIT, ours, the companion of the framework's Inertia): `wayfinder:generate`
 # writes their TypeScript into the application, where the pages read it. Only with the `ui` feature.
-laravel-rust-wayfinder = { version = "0.3.2", optional = true }
+laravel-rust-wayfinder = { version = "0.4.0", optional = true }
 # The sibling package for MCP (MIT): tokens, areas, the log and the protocol, which the monitor's tools plug into
 # rather than speaking MCP themselves. Only with the `mcp` feature.
-laravel-rust-mcp-access = { version = "0.10.0", optional = true }
+laravel-rust-mcp-access = { version = "0.11.0", optional = true }
 # serde_json (MIT/Apache-2.0) comes with the framework and laravel-rust-mcp-access: a tool's schema and answer are JSON
 # values. Only with the `mcp` feature.
 serde_json = { version = "1", optional = true }
@@ -86,11 +84,11 @@ mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]
 # Reads what the monitor logs where it mustn't fail. MIT, the framework's own logging, so no new crate.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # The tokens the MCP tests sign in with, as an application issues them.
-laravel-rust-api-tokens = "0.6"
-# The README's mails and texts in the recipient's language, compiled as the doctest of its example; without its
-# Inertia and templates, so the tests without the `ui` feature still build the framework without them.
-laravel-rust-localization = { version = "0.6", default-features = false }
-laravel-rust = { version = "0.3.0", default-features = false, features = [
+laravel-rust-api-tokens = "0.7"
+# The mails and texts in the recipient's language of the README and of `MonitorViewer`, compiled as their doctests;
+# without its Inertia and templates, so the tests without the `ui` feature still build the framework without them.
+laravel-rust-localization = { version = "0.7", default-features = false }
+laravel-rust = { version = "0.4.0", default-features = false, features = [
     "database",
     "database-postgres",
     "database-mysql",

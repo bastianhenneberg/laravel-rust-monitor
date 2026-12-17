@@ -24,16 +24,16 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ## Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.3 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch is kept
+- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch is kept
 - PostgreSQL, MySQL 8 or SQLite; the tests run on all three
 - For the queue figures of the [health snapshot](#health-snapshot), the framework's `jobs` and `failed_jobs` tables; without them those figures are left out
-- With `ui`: `laravel-rust-wayfinder` 0.3 in the application, for the pages' types (its `WayfinderServiceProvider` and `laravel wayfinder:generate`), and `react` 19 and `@inertiajs/react` 3
+- With `ui`: `laravel-rust-wayfinder` 0.4 in the application, for the pages' types (its `WayfinderServiceProvider` and `laravel wayfinder:generate`), and `react` 19 and `@inertiajs/react` 3
 
 | Feature | Default | What it does |
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel monitor:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with a `Monitor` prefix (`MonitorIssue`, `MonitorOverview`, …), for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10. |
+| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11. |
 
 ## 1. Install
 

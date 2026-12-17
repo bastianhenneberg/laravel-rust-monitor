@@ -2,10 +2,10 @@
 //! scheduled task starts by its time.
 //!
 //! Nobody tells the monitor what to expect. Each time the scheduler starts or skips a task, the task's cron expression
-//! comes with the event, as the scheduler built it from the task's frequency, and the monitor works out when the task is
-//! due next. The monitor's own task, `monitor:heartbeat`, runs every minute: it is the scheduler's sign of life, and it
-//! sends each watched queue a small job, whose worker answers. Whatever is later than its time plus the grace period is
-//! reported once, as an error group, and so reaches the mail like any error.
+//! comes with the event, as the scheduler built it from the task's frequency, and the monitor works out when the task
+//! is due next. The monitor's own task, `monitor:heartbeat`, runs every minute: it is the scheduler's sign of life, and
+//! it sends each watched queue a small job, whose worker answers. Whatever is later than its time plus the grace period
+//! is reported once, as an error group, and so reaches the mail like any error.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -674,8 +674,8 @@ impl Lapse {
     }
 }
 
-/// A task's sign of life as the scheduler reports it, the monitor's own task standing for the scheduler. A task is known
-/// by its name: given a new frequency, it keeps its row and is due by its new expression.
+/// A task's sign of life as the scheduler reports it, the monitor's own task standing for the scheduler. A task is
+/// known by its name: given a new frequency, it keeps its row and is due by its new expression.
 struct Sign<'a> {
     kind: HeartbeatKind,
     name: String,
@@ -770,6 +770,15 @@ mod tests {
         assert_eq!(
             next_run("0 8 15 * 1", at("2026-12-10T09:00:00Z")),
             Some(at("2026-12-14T08:00:00Z"))
+        );
+    }
+
+    #[test]
+    fn a_task_on_every_other_day_and_a_day_of_the_week_is_due_on_either_as_the_scheduler_runs_it() {
+        // cron alone would read `*/2` as every day and wait for a Monday on an odd day, the 21st.
+        assert_eq!(
+            next_run("0 8 */2 * 1", at("2026-12-10T09:00:00Z")),
+            Some(at("2026-12-11T08:00:00Z"))
         );
     }
 

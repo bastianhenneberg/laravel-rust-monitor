@@ -3,6 +3,26 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.11.0 – 2026-12-17
+
+### Upgrading
+
+- Requires laravel-rust 0.4 and, with `ui`, laravel-rust-wayfinder 0.4; with `mcp`, laravel-rust-mcp-access 0.11,
+  together with every other package of the application that runs on it, in its version for laravel-rust 0.4.
+  laravel-rust 0.4 closes several request and WebSocket memory amplification paths. Your code changes only where
+  laravel-rust's own upgrade guide says so.
+
+### Changed
+
+- Reads when a scheduled task is due next with cronexpr 2, the version laravel-rust 0.4's scheduler uses, so an
+  application builds one copy of it instead of two. A task is due when it was before, a task that names both days of
+  the month and days of the week on either, as the scheduler runs it.
+
+### Documentation
+
+- The examples of the crate's documentation compile as doctests instead of being `ignore`d: the provider, `routes`,
+  `MonitorViewer` and `MonitorHolder`, each with the user model the README's examples share.
+
 ## 0.10.1 – 2026-12-16
 
 ### Changed

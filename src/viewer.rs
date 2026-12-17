@@ -11,7 +11,16 @@ use crate::text::MonitorText;
 /// The monitor knows nothing of roles or logins. Connect an application by implementing this for its user, such as
 /// with its super admins as the recipients:
 ///
-/// ```ignore
+/// ```no_run
+/// # mod user { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs")); }
+/// # use user::User;
+/// # use laravel::prelude::*;
+/// # impl From<&User> for Address {
+/// #     fn from(user: &User) -> Self { Self::new(&user.email) }
+/// # }
+/// # use laravel::mail::Address;
+/// # use laravel_rust_localization::{trans_choice, trans_with};
+/// # use laravel_rust_monitor::{MonitorText, MonitorViewer};
 /// impl MonitorViewer for User {
 ///     async fn may_monitor(&self) -> laravel::Result<bool> {
 ///         Ok(self.is_super_admin)
@@ -32,6 +41,7 @@ use crate::text::MonitorText;
 ///         }
 ///     }
 /// }
+/// # fn main() {}
 /// ```
 pub trait MonitorViewer: Authenticatable<Id = i64> {
     /// Whether they may look at the monitor, resolve its errors and open them again. Asked first on every page,
@@ -52,8 +62,8 @@ pub trait MonitorViewer: Authenticatable<Id = i64> {
     }
 
     /// A text of the monitor, in their language: translate [`MonitorText::key`] with its
-    /// [`replacements`](MonitorText::replacements), and with its [`count`](MonitorText::count) where it has one. Without
-    /// translations, the English.
+    /// [`replacements`](MonitorText::replacements), and with its [`count`](MonitorText::count) where it has one.
+    /// Without translations, the English.
     fn translate(&self, text: MonitorText) -> String {
         text.english()
     }

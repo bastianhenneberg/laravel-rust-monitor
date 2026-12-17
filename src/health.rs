@@ -199,8 +199,8 @@ impl fmt::Debug for Outside {
 const DISK_WARN_PERCENT: u64 = 90;
 
 /// The application's health as the health endpoint answers it (draft-inadarei-api-health-check §3): `fail` when the
-/// database doesn't answer or the scheduler or a watched queue is late, `warn` when a scheduled task is late or the disk
-/// is nearly full, else `pass`.
+/// database doesn't answer or the scheduler or a watched queue is late, `warn` when a scheduled task is late or the
+/// disk is nearly full, else `pass`.
 #[derive(Debug, Serialize)]
 pub(crate) struct HealthReport {
     pub(crate) status: Status,

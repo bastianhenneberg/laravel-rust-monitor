@@ -24,16 +24,16 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ## Voraussetzungen
 
 - Rust 1.99 oder neuer
-- `laravel-rust` 0.3 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter liegt
+- `laravel-rust` 0.4 mit einem Datenbanktreiber und der Tabelle `features` (`laravel::feature::table!()`), in der der Schalter liegt
 - PostgreSQL, MySQL 8 oder SQLite; die Tests laufen auf allen dreien
 - Für die Queue-Zahlen der [Momentaufnahme](#momentaufnahme) die Tabellen `jobs` und `failed_jobs` des Frameworks; ohne sie fehlen diese Zahlen
-- Mit `ui`: `laravel-rust-wayfinder` 0.3 in der Anwendung, für die Typen der Seiten (sein `WayfinderServiceProvider` und `laravel wayfinder:generate`), sowie `react` 19 und `@inertiajs/react` 3
+- Mit `ui`: `laravel-rust-wayfinder` 0.4 in der Anwendung, für die Typen der Seiten (sein `WayfinderServiceProvider` und `laravel wayfinder:generate`), sowie `react` 19 und `@inertiajs/react` 3
 
 | Feature | Standard | Was es tut |
 | --- | --- | --- |
 | `ui` | nein | Die Seiten, mit Inertia gerendert, ihre Props in Rust typisiert für `wayfinder:generate`, und `laravel monitor:ui`. Ohne es antworten dieselben Routen mit JSON. |
 | `typescript` | nein | `ts_rs::TS` für die Typen, die die Seiten zeigen, mit dem Präfix `Monitor` (`MonitorIssue`, `MonitorOverview`, …), für eine Anwendung, die eigene Seiten gegen das JSON schreibt. `ui` bringt es mit. |
-| `mcp` | nein | Die Werkzeuge des Monitors für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.10. |
+| `mcp` | nein | Die Werkzeuge des Monitors für MCP-Clients, auf [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11. |
 
 ## 1. Installieren
 

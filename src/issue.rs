@@ -1,7 +1,8 @@
 //! Error groups: one for each place in the code that fails.
 //!
-//! Each group says how often and since when it fails, and whether someone resolved it. Each function here first asks the application whether the person may look at the monitor,
-//! then finds the group, and only then reads the rest of what was asked.
+//! Each group says how often and since when it fails, and whether someone resolved it. Each function here first asks
+//! the application whether the person may look at the monitor, then finds the group, and only then reads the rest of
+//! what was asked.
 
 use laravel::db::{self, FromRow, col};
 use laravel::model::{model, update};

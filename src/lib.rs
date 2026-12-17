@@ -15,7 +15,9 @@
 //! values: route patterns instead of paths, queries with placeholders, an error's type and place in the code but not
 //! its message, unless the application asks for it with every value masked.
 //!
-//! ```ignore
+//! ```no_run
+//! # mod user { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs")); }
+//! # use user::User;
 //! use laravel::prelude::*;
 //! use laravel_rust_monitor::MonitorServiceProvider;
 //!
@@ -103,7 +105,8 @@ pub struct MonitorServiceProvider<U> {
 }
 
 /// The service the hooks and the tick share: this process's recorder, the id its time buckets are stored under, one
-/// write at a time, the last hour it looked for a mail after the hour, and when it last wrote and checked signs of life.
+/// write at a time, the last hour it looked for a mail after the hour, and when it last wrote and checked signs of
+/// life.
 #[derive(Clone, Debug)]
 pub(crate) struct Monitor {
     pub(crate) recorder: Arc<Recorder>,
@@ -136,10 +139,14 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// answers through [`MonitorViewer::may_monitor`]; to anyone else, and while the monitor is
 /// [switched off](deactivate), they answer `404`.
 ///
-/// ```ignore
+/// ```no_run
+/// # mod user { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/viewer.rs")); }
+/// # use user::User;
+/// # laravel::Application::configure().with_routing(|routing, _| {
 /// routing.web(|route| {
 ///     route.prefix("/super-admin").group(laravel_rust_monitor::routes::<User>);
 /// });
+/// # });
 /// ```
 pub fn routes<U: MonitorViewer>(route: &mut Router) {
     route

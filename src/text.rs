@@ -35,7 +35,8 @@ pub enum MonitorText {
         /// The task.
         origin: String,
     },
-    /// The line in the last mail within the hour on a sign of life that flaps: its outages go without a mail until then.
+    /// The line in the last mail within the hour on a sign of life that flaps: its outages go without a mail until
+    /// then.
     Flapping {
         /// When its outages are mailed again, in UTC.
         until: String,
