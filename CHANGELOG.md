@@ -10,6 +10,8 @@ Nothing changes in how you use the crate.
 ### Changed
 
 - The routes that answer with a page or JSON decide that in one place.
+- The service provider reads as what it sets up: the schedule, the hooks, the listeners for jobs and for scheduled
+  tasks.
 
 ## 0.11.1 – 2026-12-17
 

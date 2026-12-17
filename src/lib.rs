@@ -73,13 +73,8 @@ use laravel::auth::Authenticate;
 use laravel::config::{Config, Env};
 use laravel::container::{Container, Registrar};
 use laravel::db;
-use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
 use laravel::prelude::*;
-use laravel::queue::events::{JobFailed, JobProcessed};
-use laravel::schedule::events::{
-    ScheduledTaskFailed, ScheduledTaskFinished, ScheduledTaskSkipped, ScheduledTaskStarting,
-};
 use laravel::str::{self, Uuid};
 use laravel::time::ExactDuration;
 
@@ -317,15 +312,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         app.instance(monitor.clone());
         app.migrations().add(migrations());
         app.discover(env!("CARGO_CRATE_NAME"));
-        app.schedule()
-            .command("monitor:prune")
-            .daily_at(&self.settings.prune_at)
-            .on_one_runner();
-        app.schedule().command("monitor:compact").hourly_at(7).on_one_runner();
-        app.schedule()
-            .call(async || writer::in_own_task(heartbeat::beat).await)
-            .name(heartbeat::HEARTBEAT_TASK)
-            .every_minute();
+        schedule(app, &self.settings);
 
         app.middleware().web(|web| {
             web.prepend(hooks::record_requests);
@@ -333,48 +320,10 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         app.middleware().api(|api| {
             api.prepend(hooks::record_requests);
         });
-
         let reporting = monitor.clone();
         app.errors().report_all(move |error| hooks::report(&reporting, error));
-
-        let processed = monitor.clone();
-        app.events().listen(move |event: Event<JobProcessed>| {
-            hooks::job_processed(&processed, &event);
-            async {}
-        });
-        let failed = monitor.clone();
-        app.events().listen(move |event: Event<JobFailed>| {
-            hooks::job_failed(&failed, &event);
-            async {}
-        });
-        // Ticks don't run in the scheduler: it reads the switch before each task and writes after it.
-        let starting = monitor.clone();
-        app.events().listen(move |event: Event<ScheduledTaskStarting>| {
-            let monitor = starting.clone();
-            writer::logged_in_own_task(move || async move {
-                writer::logged(switch::follow_switch().await);
-                heartbeat::seen(&monitor, &event.task, true).await
-            })
-        });
-        let skipped = monitor.clone();
-        app.events().listen(move |event: Event<ScheduledTaskSkipped>| {
-            let monitor = skipped.clone();
-            writer::logged_in_own_task(move || async move { heartbeat::seen(&monitor, &event.task, false).await })
-        });
-        app.events().listen(|event: Event<ScheduledTaskFinished>| async move {
-            if event.result.error.is_none() {
-                writer::logged_in_own_task(writer::flush::<U>).await;
-            }
-        });
-        let task_failed = monitor;
-        app.events().listen(move |event: Event<ScheduledTaskFailed>| {
-            hooks::task_failed(&task_failed, &event);
-            let monitor = task_failed.clone();
-            writer::logged_in_own_task(move || async move {
-                writer::logged(heartbeat::seen(&monitor, &event.result.task, false).await);
-                writer::flush::<U>().await
-            })
-        });
+        hooks::listen_to_jobs(app, &monitor);
+        hooks::listen_to_tasks::<U>(app, monitor);
 
         app.ticks()
             .every(WRITE_EVERY_SECONDS.seconds(), writer::tick::<U>)
@@ -390,6 +339,19 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         db::listen(move |query| hooks::query(&monitor, query));
         Ok(())
     }
+}
+
+/// The monitor's own scheduled work: pruning, compacting, and its own sign of life.
+fn schedule(app: &mut Registrar, settings: &Settings) {
+    app.schedule()
+        .command("monitor:prune")
+        .daily_at(&settings.prune_at)
+        .on_one_runner();
+    app.schedule().command("monitor:compact").hourly_at(7).on_one_runner();
+    app.schedule()
+        .call(async || writer::in_own_task(heartbeat::beat).await)
+        .name(heartbeat::HEARTBEAT_TASK)
+        .every_minute();
 }
 
 // The README's examples need an application, so they compile without running, and with the pages and the MCP tools.
