@@ -907,6 +907,21 @@ async fn hours_well_over_are_compacted_into_a_row_for_each_route(app: Applicatio
     assert_ne!(rows[2].1, nil, "the last full hour stays at ten minutes");
 }
 
+// The scheduler runs a task deep in its own frames, which in a debug build take most of a test thread's 2 MiB:
+// compacting runs in a task of its own to get through.
+#[laravel::test(app = create)]
+async fn the_scheduler_compacts_the_closed_hours_at_seven_past(app: Application) {
+    app.travel_to(at("2026-12-10T10:07:00Z"));
+    for minute in [0, 10, 50] {
+        bucket_of("GET /orders", 3, minute).await;
+    }
+
+    app.command("schedule:run").await;
+
+    let rows: u64 = db::table("monitor_timings").count().await.unwrap();
+    assert_eq!(rows, 1);
+}
+
 #[laravel::test(app = create)]
 async fn compacting_is_scheduled_hourly(app: Application) {
     app.command("schedule:list")
@@ -1182,6 +1197,18 @@ async fn pruning_is_scheduled(app: Application) {
         .await
         .assert_successful()
         .assert_output_contains("monitor:prune");
+}
+
+// As compacting, pruning runs in a task of its own to get through the scheduler's frames in a debug build.
+#[laravel::test(app = create)]
+async fn the_scheduler_prunes_at_its_time(app: Application) {
+    app.travel_to(at("2026-12-10T03:17:00Z"));
+    fill_timings(500, 1, 1, 30).await;
+
+    app.command("schedule:run").await;
+
+    let left: u64 = db::table("monitor_timings").count().await.unwrap();
+    assert_eq!(left, 0);
 }
 
 #[laravel::test(app = create)]

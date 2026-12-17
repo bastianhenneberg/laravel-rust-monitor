@@ -12,6 +12,7 @@ use crate::compaction;
 use crate::heartbeat::HeartbeatKind;
 use crate::issue::{self, Issue, IssueRecord};
 use crate::switch;
+use crate::writer;
 
 /// How many rows one delete removes, so that pruning a big table never holds a long lock.
 const PRUNE_BATCH: u64 = 1000;
@@ -85,7 +86,7 @@ pub async fn resolve(
 /// that reports over days and weeks stay fast. Scheduled hourly by the monitor.
 #[command("monitor:compact")]
 pub async fn compact(console: &mut Console) -> laravel::Result<()> {
-    let compacted = compaction::compact_closed_hours().await?;
+    let compacted = writer::in_own_task(compaction::compact_closed_hours).await?;
     console.success(format!("Compacted {compacted} time buckets."));
     Ok(())
 }
@@ -95,7 +96,8 @@ pub async fn compact(console: &mut Console) -> laravel::Result<()> {
 #[command("monitor:prune")]
 pub async fn prune(console: &mut Console, monitor: Inject<Monitor>) -> laravel::Result<()> {
     let settings = monitor.recorder.settings();
-    let deleted = prune_old(settings.keep_measurements, settings.keep_history).await?;
+    let (measurements, history) = (settings.keep_measurements, settings.keep_history);
+    let deleted = writer::in_own_task(move || prune_old(measurements, history)).await?;
     console.success(format!("Deleted {deleted} old rows."));
     Ok(())
 }
