@@ -3,9 +3,10 @@ name = "laravel-rust-monitor"
 version = "0.11.2"
 edition = "2024"
 rust-version = "1.99"
-description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, signs of life of scheduler, queues and tasks, a mail on a new error."
+description = "Watches a Laravel for Rust application in production: grouped errors, slow pages and queries, failed jobs, signs of life of scheduler, queues and tasks. Community package, not by Laravel."
 license = "MIT"
 repository = "https://github.com/bastianhenneberg/laravel-rust-monitor"
+documentation = "https://docs.rs/laravel-rust-monitor"
 readme = "README.md"
 keywords = ["laravel", "monitoring", "errors", "performance", "apm"]
 categories = ["web-programming", "development-tools::profiling"]
@@ -18,6 +19,7 @@ include = [
     "/build.rs",
     "/Cargo.toml",
     "/README.md",
+    "/docs/guide.md",
     "/docs/readme-examples.md",
     "/docs/doctests/**",
     "/LICENSE",

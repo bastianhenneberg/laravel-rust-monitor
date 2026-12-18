@@ -1,10 +1,13 @@
 //! Watches a Laravel for Rust application in production, from inside the application: errors of real users grouped
 //! by where they happen, slow pages with their percentiles, slow queries and failed jobs.
 //!
-//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
-//! comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application.
-//! Report vulnerabilities privately as described in [SECURITY.md].
+//! This is a community package. It is not made, maintained or endorsed by Laravel.
 //!
+//! Early and moving with Laravel for Rust (0.x). A minor version can break your code; every break is listed in the
+//! [CHANGELOG] with the steps to upgrade. Security fixes go to the latest minor version: report a vulnerability
+//! privately as described in [SECURITY.md].
+//!
+//! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-monitor/blob/main/CHANGELOG.md
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-monitor/blob/main/SECURITY.md
 //!
 //! It also watches that the application's background work runs at all: the scheduler, a worker for each watched queue,
@@ -30,6 +33,10 @@
 //!     );
 //! });
 //! ```
+//!
+//! The sections below set the monitor up step by step and then say what it does, in detail.
+//!
+#![doc = include_str!("../docs/guide.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(
     missing_docs,
