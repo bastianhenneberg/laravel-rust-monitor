@@ -12,6 +12,8 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 
 [Deutsch](README.de.md)
 
+![The monitor's overview: open errors, requests, response time and the slowest pages](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-monitor/main/docs/images/overview.png)
+
 - **Errors grouped by place.** A failed request, job or scheduled task counts under the place in the code it comes
   from; a resolved group that fails again opens again.
 - **Signs of life.** The scheduler, a worker for each watched queue and each scheduled task by its time. What is late
@@ -19,9 +21,10 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 - **Slow pages, queries and jobs**, pages by route pattern with p50, p95 and p99, queries by their shape.
 - **Shapes, not values.** Route patterns instead of paths, queries with placeholders, an error's type and place
   without its message, unless you ask for the message with its values masked.
-- **A mail on a new error**, in each recipient's language, at most five an hour.
+- **A mail on a new error**, at most five an hour, in English or, with your translations, in each recipient's
+  language.
 - **Written outside the request.** Requests, queries and jobs are counted in the process's memory, and a tick writes
-  them to the database every 10 seconds and when the process stops. A process that is killed, such as by the
+  them to the database about every 10 seconds and when the process stops. A process that is killed, such as by the
   out-of-memory killer, loses what it counted since its last tick.
 - **Checks from outside**: a ping to a dead man's switch and a health endpoint.
 - **Pages, JSON, console and MCP**: Inertia pages with the `ui` feature, the same data as JSON, `monitor:*` commands
@@ -31,10 +34,11 @@ Tested on PostgreSQL, MySQL and SQLite.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a database driver and the framework's `features` table
-(`laravel::feature::table!()`), which a new application doesn't have (PostgreSQL, MySQL 8 or SQLite), and a user model
-with an `i64` id (a new application's is `u64`); for the pages (`ui`), Inertia with React, `laravel-rust-wayfinder` 0.4
-with its provider, and the shadcn/ui components `laravel monitor:ui` names.
+Laravel for Rust 0.4 · Rust 1.99. You need PostgreSQL, MySQL 8.4 or SQLite with its driver, the framework's `features`
+table (`laravel::feature::table!()`), which a new application doesn't have, and a user model with an `i64` id (a new
+application's is `u64`) that implements `MonitorViewer`: who may look, and who gets the mail. For the pages (`ui`) you
+need Inertia with React, `laravel-rust-wayfinder` 0.4 with its provider, the shadcn/ui components `laravel monitor:ui`
+names, and a `DataTable` component of your own, handed to the pages with `<MonitorUi DataTable={…}>`.
 
 ```sh
 cargo add laravel-rust-monitor --features ui
@@ -48,13 +52,13 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ```
 
 ```sh
-laravel monitor:ui        # writes the pages into resources/js
+laravel monitor:ui           # writes the pages into resources/js
+laravel wayfinder:generate   # writes the pages' prop types
 laravel migrate
 laravel monitor:enable
 ```
 
-`User` implements `MonitorViewer`: who may look, and who gets the mail. The
-[guide on docs.rs](https://docs.rs/laravel-rust-monitor) sets everything up step by step and says what the monitor
+The [guide on docs.rs](https://docs.rs/laravel-rust-monitor) sets everything up step by step and says what the monitor
 watches, what it keeps and what it costs.
 
 ## Why this and not Flare, Sentry or a schedule monitor

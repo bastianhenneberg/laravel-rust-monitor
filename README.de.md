@@ -4,7 +4,7 @@
 heraus: gruppierte Fehler, langsame Seiten, Abfragen und Jobs und Lebenszeichen von Scheduler und Warteschlangen, in
 der eigenen Datenbank.
 
-Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und empfiehlt es nicht.
+Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und befürwortet es nicht.
 
 [![crates.io](https://img.shields.io/crates/v/laravel-rust-monitor.svg)](https://crates.io/crates/laravel-rust-monitor)
 [![docs.rs](https://img.shields.io/docsrs/laravel-rust-monitor)](https://docs.rs/laravel-rust-monitor)
@@ -13,6 +13,8 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und em
 
 [English](README.md)
 
+![Die Übersicht des Monitors: offene Fehler, Anfragen, Antwortzeit und die langsamsten Seiten](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-monitor/main/docs/images/overview.png)
+
 - **Fehler nach Stelle gruppiert.** Eine fehlgeschlagene Anfrage, ein Job oder eine geplante Aufgabe zählt unter der
   Stelle im Code, von der sie kommt; eine erledigte Gruppe, die wieder fehlschlägt, ist wieder offen.
 - **Lebenszeichen.** Der Scheduler, ein Worker für jede beobachtete Warteschlange und jede geplante Aufgabe zu ihrer
@@ -20,9 +22,10 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und em
 - **Langsame Seiten, Abfragen und Jobs**, Seiten nach Routenmuster mit p50, p95 und p99, Abfragen nach ihrer Form.
 - **Formen, keine Werte.** Routenmuster statt Pfade, Abfragen mit Platzhaltern, von einem Fehler Typ und Stelle ohne
   seine Meldung, außer du verlangst die Meldung, mit maskierten Werten.
-- **Eine Mail bei einem neuen Fehler**, in der Sprache jedes Empfängers, höchstens fünf in der Stunde.
+- **Eine Mail bei einem neuen Fehler**, höchstens fünf in der Stunde, auf Englisch oder, mit deinen Übersetzungen, in
+  der Sprache jedes Empfängers.
 - **Geschrieben außerhalb der Anfrage.** Anfragen, Abfragen und Jobs werden im Speicher des Prozesses gezählt, und ein
-  Tick schreibt sie alle 10 Sekunden und beim Beenden des Prozesses in die Datenbank. Ein Prozess, der abgeschossen
+  Tick schreibt sie etwa alle 10 Sekunden und beim Beenden des Prozesses in die Datenbank. Ein Prozess, der abgeschossen
   wird, etwa vom OOM-Killer, verliert, was er seit seinem letzten Tick gezählt hat.
 - **Prüfungen von außen**: ein Ping an einen Totmannschalter und ein Health-Endpunkt.
 - **Seiten, JSON, Konsole und MCP**: Inertia-Seiten mit dem Feature `ui`, dieselben Daten als JSON, `monitor:*`-Befehle
@@ -32,10 +35,12 @@ Getestet auf PostgreSQL, MySQL und SQLite.
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Datenbanktreiber und die Tabelle `features` des Frameworks
-(`laravel::feature::table!()`), die eine neue Anwendung nicht hat (PostgreSQL, MySQL 8 oder SQLite), und ein User-Model
-mit einer `i64`-ID (die einer neuen Anwendung ist `u64`); für die Seiten (`ui`) Inertia mit React,
-`laravel-rust-wayfinder` 0.4 mit seinem Provider und die shadcn/ui-Komponenten, die `laravel monitor:ui` nennt.
+Laravel for Rust 0.4 · Rust 1.99. Du brauchst PostgreSQL, MySQL 8.4 oder SQLite mit seinem Treiber, die Tabelle
+`features` des Frameworks (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, und ein User-Model mit
+einer `i64`-ID (die einer neuen Anwendung ist `u64`), das `MonitorViewer` implementiert: wer hineinsehen darf und wer
+die Mail bekommt. Für die Seiten (`ui`) brauchst du Inertia mit React, `laravel-rust-wayfinder` 0.4 mit seinem
+Provider, die shadcn/ui-Komponenten, die `laravel monitor:ui` nennt, und eine eigene `DataTable`-Komponente, die die
+Seiten über `<MonitorUi DataTable={…}>` bekommen.
 
 ```sh
 cargo add laravel-rust-monitor --features ui
@@ -49,14 +54,14 @@ routing.web(|route| route.prefix("/admin").group(laravel_rust_monitor::routes::<
 ```
 
 ```sh
-laravel monitor:ui        # schreibt die Seiten nach resources/js
+laravel monitor:ui           # schreibt die Seiten nach resources/js
+laravel wayfinder:generate   # schreibt die Prop-Typen der Seiten
 laravel migrate
 laravel monitor:enable
 ```
 
-`User` implementiert `MonitorViewer`: wer hineinsehen darf und wer die Mail bekommt. Die
-[Anleitung auf docs.rs](https://docs.rs/laravel-rust-monitor) richtet alles Schritt für Schritt ein (auf Englisch) und
-sagt, was der Monitor beobachtet, was er speichert und was er kostet.
+Die [Anleitung auf docs.rs](https://docs.rs/laravel-rust-monitor) richtet alles Schritt für Schritt ein (auf Englisch)
+und sagt, was der Monitor beobachtet, was er speichert und was er kostet.
 
 ## Warum dieses Paket und nicht Flare, Sentry oder ein Schedule-Monitor
 
