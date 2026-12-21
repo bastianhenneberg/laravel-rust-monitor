@@ -1,8 +1,4 @@
 //! A small application with the monitor, its pages under `/admin`, and accounts of which administrators may look.
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::db::{self, values};
 use laravel::foundation::ApplicationBuilder;
@@ -220,16 +216,6 @@ fn histogram(millis: &[i64]) -> String {
         .map(|(bucket, count)| format!("{bucket}:{count}"))
         .collect::<Vec<_>>()
         .join(",")
-}
-
-/// Counts the queries from now on.
-pub fn counting_queries() -> Arc<AtomicUsize> {
-    let count = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&count);
-    db::listen(move |_| {
-        counter.fetch_add(1, Ordering::SeqCst);
-    });
-    count
 }
 
 /// The application with the monitor's tools for MCP clients, in an area every token holder reaches, so that the

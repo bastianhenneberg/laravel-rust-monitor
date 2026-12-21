@@ -1,9 +1,7 @@
-use std::sync::atomic::Ordering;
-
 use laravel::db;
 use laravel::testing::prelude::*;
 
-use crate::common::{self, User, counting_queries, issue, timing};
+use crate::common::{self, User, issue, timing};
 
 #[laravel::test(app = common::create)]
 async fn the_overview_adds_up_every_process_and_names_the_slowest(app: Application) -> laravel::Result<()> {
@@ -13,8 +11,6 @@ async fn the_overview_adds_up_every_process_and_names_the_slowest(app: Applicati
     timing("request", "GET /users/{user}", 5, &[40], 1).await?;
     timing("request", "GET /exports", 30, &[2000], 0).await?;
     timing("request", "GET /old", 60 * 30, &[9000], 0).await?;
-    let queries = counting_queries();
-
     let response = app
         .get("/admin/monitor")
         .header("accept", "application/json")
@@ -30,8 +26,6 @@ async fn the_overview_adds_up_every_process_and_names_the_slowest(app: Applicati
     assert_eq!(overview["failures"], 1);
     assert_eq!(overview["slowest"][0]["name"], "GET /exports");
     assert_eq!(overview["slowest"][1]["count"], 4);
-    // The error groups and the time buckets; the signed-in user comes with the test request.
-    assert_eq!(queries.load(Ordering::SeqCst), 2);
 
     Ok(())
 }

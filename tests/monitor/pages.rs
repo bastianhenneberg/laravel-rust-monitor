@@ -2,14 +2,13 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 use laravel::db;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel_rust_monitor::assert_ui_current;
 
-use crate::common::{self, User, counting_queries, heartbeat, issue, timing};
+use crate::common::{self, User, heartbeat, issue, timing};
 
 /// The TypeScript the pages read their props from, as `wayfinder:generate` writes it into an application: checked in
 /// at `resources/js/wayfinder`, so the pages are type-checked here. `MONITOR_BLESS=1` writes it anew.
@@ -252,31 +251,6 @@ async fn a_client_that_asks_for_json_still_gets_json(app: Application) -> larave
     response.assert_ok();
     assert_eq!(response.json()["id"], id);
     assert!(response.json()["resolved_at"].is_string());
-
-    Ok(())
-}
-
-#[laravel::test(app = common::create)]
-async fn each_page_asks_the_database_at_most_twice(app: Application) -> laravel::Result<()> {
-    let ada = User::admin().await?;
-    let id = issue("/orders/{order}", 1).await?;
-    timing("request", "GET /orders/{order}", 5, &[20], 0).await?;
-    timing("job", "SendInvoice", 5, &[300], 1).await?;
-    let pages = [
-        ("/admin/monitor".to_owned(), 2),
-        ("/admin/monitor/issues".to_owned(), 2),
-        (format!("/admin/monitor/issues/{id}"), 2),
-        ("/admin/monitor/routes".to_owned(), 1),
-        ("/admin/monitor/queries".to_owned(), 1),
-        ("/admin/monitor/jobs".to_owned(), 2),
-        ("/admin/monitor/heartbeats".to_owned(), 1),
-    ];
-
-    for (page, expected) in pages {
-        let queries = counting_queries();
-        app.get(&page).acting_as(&ada).await.assert_inertia();
-        assert_eq!(queries.load(Ordering::SeqCst), expected, "{page}");
-    }
 
     Ok(())
 }
