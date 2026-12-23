@@ -1,12 +1,12 @@
 # Requirements
 
 - Rust 1.99 or newer
-- `laravel-rust` 0.4 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch
+- `laravel-rust` 0.5 with a database driver, and the `features` table (`laravel::feature::table!()`), where the switch
   is kept
 - PostgreSQL, MySQL 8.4 or SQLite; the tests run on all three
 - For the queue figures of the [health snapshot](#health-snapshot), the framework's `jobs` and `failed_jobs` tables;
   without them those figures are left out
-- With `ui`: `laravel-rust-wayfinder` 0.4 in the application, for the pages' types (its `WayfinderServiceProvider` and
+- With `ui`: `laravel-rust-wayfinder` 0.5 in the application, for the pages' types (its `WayfinderServiceProvider` and
   `laravel wayfinder:generate`), and `react` 19 and `@inertiajs/react` 3
 
 | Feature | Default | What it does |

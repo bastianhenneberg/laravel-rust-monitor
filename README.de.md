@@ -35,10 +35,10 @@ Getestet auf PostgreSQL, MySQL und SQLite.
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst PostgreSQL, MySQL 8.4 oder SQLite mit seinem Treiber, die Tabelle
+Laravel for Rust 0.5 · Rust 1.99. Du brauchst PostgreSQL, MySQL 8.4 oder SQLite mit seinem Treiber, die Tabelle
 `features` des Frameworks (`laravel::feature::table!()`), die eine neue Anwendung nicht hat, und ein User-Model mit
 einer `i64`-ID (die einer neuen Anwendung ist `u64`), das `MonitorViewer` implementiert: wer hineinsehen darf und wer
-die Mail bekommt. Für die Seiten (`ui`) brauchst du Inertia mit React, `laravel-rust-wayfinder` 0.4 mit seinem
+die Mail bekommt. Für die Seiten (`ui`) brauchst du Inertia mit React, `laravel-rust-wayfinder` 0.5 mit seinem
 Provider, die shadcn/ui-Komponenten, die `laravel monitor:ui` nennt, und eine eigene `DataTable`-Komponente, die die
 Seiten über `<MonitorUi DataTable={…}>` bekommen.
 
