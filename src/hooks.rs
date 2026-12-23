@@ -106,26 +106,26 @@ pub(crate) fn listen_to_tasks<U: MonitorViewer>(app: &mut Registrar, monitor: Mo
     let starting = monitor.clone();
     app.events().listen(move |event: Event<ScheduledTaskStarting>| {
         let monitor = starting.clone();
-        writer::logged_in_own_task(move || task_started(monitor, event))
+        async move { writer::logged(task_started(monitor, event).await) }
     });
     let skipped = monitor.clone();
     app.events().listen(move |event: Event<ScheduledTaskSkipped>| {
         let monitor = skipped.clone();
-        writer::logged_in_own_task(move || async move { heartbeat::seen(&monitor, &event.task, false).await })
+        async move { writer::logged(heartbeat::seen(&monitor, &event.task, false).await) }
     });
     app.events().listen(|event: Event<ScheduledTaskFinished>| async move {
         if event.result.error.is_none() {
-            writer::logged_in_own_task(writer::flush::<U>).await;
+            writer::logged(writer::flush::<U>().await);
         }
     });
     let failing = monitor;
     app.events().listen(move |event: Event<ScheduledTaskFailed>| {
         task_failed(&failing, &event);
         let monitor = failing.clone();
-        writer::logged_in_own_task(move || async move {
+        async move {
             writer::logged(heartbeat::seen(&monitor, &event.result.task, false).await);
-            writer::flush::<U>().await
-        })
+            writer::logged(writer::flush::<U>().await);
+        }
     });
 }
 

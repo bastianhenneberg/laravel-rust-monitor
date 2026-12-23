@@ -37,7 +37,7 @@ features = ["laravel-rust/database-postgres"]
 ignored-paths = ["database/migrations/*.rs", "tests/migrations/*.rs", "docs/doctests/*.rs"]
 
 [dependencies]
-laravel-rust = { version = "0.4.0", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.5.0", default-features = false, features = ["database"] }
 # serde (MIT/Apache-2.0) comes with the framework: the types the monitor answers with are serialized as JSON.
 serde = { version = "1", features = ["derive"] }
 # What this author's packages share (MIT, laravel-rust-support, with no dependency the framework doesn't bring):
@@ -60,10 +60,10 @@ tracing = "0.1"
 ts-rs = { version = "12", optional = true }
 # The props of the pages as typed structs (MIT, ours, the companion of the framework's Inertia): `wayfinder:generate`
 # writes their TypeScript into the application, where the pages read it. Only with the `ui` feature.
-laravel-rust-wayfinder = { version = "0.4.0", optional = true }
+laravel-rust-wayfinder = { version = "0.5.0", optional = true }
 # The sibling package for MCP (MIT): tokens, areas, the log and the protocol, which the monitor's tools plug into
 # rather than speaking MCP themselves. Only with the `mcp` feature.
-laravel-rust-mcp-access = { version = "0.11.2", optional = true }
+laravel-rust-mcp-access = { version = "0.12.0", optional = true }
 # serde_json (MIT/Apache-2.0) comes with the framework and laravel-rust-mcp-access: a tool's schema and answer are JSON
 # values. Only with the `mcp` feature.
 serde_json = { version = "1", optional = true }
@@ -86,11 +86,11 @@ mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]
 # Reads what the monitor logs where it mustn't fail. MIT, the framework's own logging, so no new crate.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # The tokens the MCP tests sign in with, as an application issues them.
-laravel-rust-api-tokens = "0.7"
+laravel-rust-api-tokens = "0.8"
 # The mails and texts in the recipient's language of the README and of `MonitorViewer`, compiled as their doctests;
 # without its Inertia and templates, so the tests without the `ui` feature still build the framework without them.
-laravel-rust-localization = { version = "0.7", default-features = false }
-laravel-rust = { version = "0.4.0", default-features = false, features = [
+laravel-rust-localization = { version = "0.8", default-features = false }
+laravel-rust = { version = "0.5.0", default-features = false, features = [
     "database",
     "database-postgres",
     "database-mysql",

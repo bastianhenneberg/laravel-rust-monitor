@@ -34,27 +34,6 @@ pub(crate) fn logged(result: laravel::Result<()>) {
     }
 }
 
-/// Starts `work` in a task of its own, which begins at the foot of a thread's stack instead of deep in the scheduler's
-/// frames, and waits for it. In a debug build of laravel-rust 0.4 those take most of the 2 MiB of a runtime's or a
-/// test's thread, and the monitor's writes, its mails, pruning, compacting and a job the `sync` queue runs at once went
-/// past it. The work's future is made and boxed only in the new task: made here, it would take a frame of its size on
-/// the deep stack first.
-pub(crate) async fn in_own_task<T, Work>(work: impl FnOnce() -> Work + Send + 'static) -> laravel::Result<T>
-where
-    T: Send + 'static,
-    Work: Future<Output = laravel::Result<T>> + Send + 'static,
-{
-    laravel::task::spawn(async move { Box::pin(work()).await }).await?
-}
-
-/// [`in_own_task`], with what went wrong [`logged`].
-pub(crate) async fn logged_in_own_task<Work>(work: impl FnOnce() -> Work + Send + 'static)
-where
-    Work: Future<Output = laravel::Result<()>> + Send + 'static,
-{
-    logged(in_own_task(work).await);
-}
-
 /// Writes what was counted, then mails about new error groups.
 pub(crate) async fn flush<U: MonitorViewer>() -> laravel::Result<()> {
     let monitor = laravel::resolve::<Monitor>().await?;

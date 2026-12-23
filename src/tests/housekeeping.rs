@@ -185,8 +185,6 @@ async fn hours_well_over_are_compacted_into_a_row_for_each_route(app: Applicatio
     assert_ne!(rows[2].1, nil, "the last full hour stays at ten minutes");
 }
 
-// The scheduler runs a task deep in its own frames, which in a debug build take most of a test thread's 2 MiB:
-// compacting runs in a task of its own to get through.
 #[laravel::test(app = create)]
 async fn the_scheduler_compacts_the_closed_hours_at_seven_past(app: Application) {
     app.travel_to(at("2026-12-10T10:07:00Z"));

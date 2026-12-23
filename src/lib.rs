@@ -356,7 +356,7 @@ fn schedule(app: &mut Registrar, settings: &Settings) {
         .on_one_runner();
     app.schedule().command("monitor:compact").hourly_at(7).on_one_runner();
     app.schedule()
-        .call(async || writer::in_own_task(heartbeat::beat).await)
+        .call(heartbeat::beat)
         .name(heartbeat::HEARTBEAT_TASK)
         .every_minute();
 }
