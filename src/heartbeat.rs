@@ -319,7 +319,8 @@ async fn note_expression(sign: &Sign<'_>, now: Timestamp) -> laravel::Result<()>
     if shared {
         tracing::warn!(
             task = %sign.name,
-            "Two scheduled tasks seem to share a name, so the monitor watches them as one. Give them names of their own."
+            "Two scheduled tasks seem to share a name, so the monitor watches them as one. \
+             Give them names of their own."
         );
     }
     Ok(())
@@ -561,7 +562,8 @@ pub(crate) async fn lapse_mail(lapse: Lapse, name: &str, now: Timestamp) -> lara
                 "case when lapse_mails_since is null or lapse_mails_since <= {hour_ago} then 1 else lapse_mails + 1 end"
             ),
             lapse_mails_since: db::raw!(
-                "case when lapse_mails_since is null or lapse_mails_since <= {hour_ago} then {now} else lapse_mails_since end"
+                "case when lapse_mails_since is null or lapse_mails_since <= {hour_ago} \
+                 then {now} else lapse_mails_since end"
             ),
         })
         .await?

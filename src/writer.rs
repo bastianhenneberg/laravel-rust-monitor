@@ -103,8 +103,14 @@ pub(crate) async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, O
                 origin: db::excluded("origin"),
                 // A resolved group that comes back is open again, and to be announced again as back. MySQL assigns
                 // from left to right with the new values, so these read `resolved_at` before it is cleared.
-                returned_at: db::raw!("case when monitor_issues.resolved_at is null then monitor_issues.returned_at else {now} end"),
-                notified_at: db::raw!("case when monitor_issues.resolved_at is null then monitor_issues.notified_at end"),
+                returned_at: db::raw!(
+                    "case when monitor_issues.resolved_at is null \
+                     then monitor_issues.returned_at else {now} end"
+                ),
+                notified_at: db::raw!(
+                    "case when monitor_issues.resolved_at is null \
+                     then monitor_issues.notified_at end"
+                ),
                 resolved_at: db::raw!("null"),
                 resolved_by: db::raw!("null"),
             },

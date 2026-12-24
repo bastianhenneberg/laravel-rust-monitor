@@ -70,7 +70,8 @@ async fn slow_queries_are_added_up_by_their_shape(app: Application) -> laravel::
     ] {
         db::table("monitor_queries")
             .insert(db::values! {
-                fingerprint: "f".repeat(64), bucket: laravel::now().timestamp(), instance: instance, connection: "pgsql",
+                fingerprint: "f".repeat(64), bucket: laravel::now().timestamp(), instance: instance,
+                connection: "pgsql",
                 sql: "select * from orders where id = ?", code_location: "src/orders.rs:3", count: 2, total_us: total,
                 max_us: max,
             })

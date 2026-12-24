@@ -165,7 +165,11 @@ impl Action {
                     "enum": [TimingSort::P95, TimingSort::P99, TimingSort::Count, TimingSort::Failures],
                     "default": TimingSort::P95,
                 },
-                "direction": { "type": "string", "enum": [Direction::Desc, Direction::Asc], "default": Direction::Desc },
+                "direction": {
+                    "type": "string",
+                    "enum": [Direction::Desc, Direction::Asc],
+                    "default": Direction::Desc,
+                },
             },
         });
         let one = json!({

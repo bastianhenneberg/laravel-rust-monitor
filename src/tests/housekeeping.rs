@@ -11,7 +11,8 @@ async fn pruning_deletes_what_is_past_its_time_and_keeps_open_groups(app: Applic
     };
     let timing = |bucket| {
         db::values! {
-            kind: "request", name: "GET /", bucket: bucket, instance: laravel::str::uuid7(), count: 1, failures: 0, slow: 0,
+            kind: "request", name: "GET /", bucket: bucket, instance: laravel::str::uuid7(),
+            count: 1, failures: 0, slow: 0,
             total_us: 1, max_us: 1, histogram: "0:1",
         }
     };
@@ -74,7 +75,8 @@ async fn fill_timings(rows: i64, routes: i64, processes: i64, days: i64) {
                 slow: 3,
                 total_us: 9_000_000,
                 max_us: 2_400_000,
-                histogram: "70:3,72:8,74:15,75:22,76:30,77:41,78:52,79:60,80:55,81:44,82:31,83:20,84:12,86:6,88:3,92:2,99:1,110:1,121:1",
+                histogram: "70:3,72:8,74:15,75:22,76:30,77:41,78:52,79:60,80:55,\
+                     81:44,82:31,83:20,84:12,86:6,88:3,92:2,99:1,110:1,121:1",
             }
         })
         .collect();
