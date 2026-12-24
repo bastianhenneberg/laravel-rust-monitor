@@ -39,6 +39,7 @@ pins the ones installed with `npx skills add`):
 - `database-and-models`, `queues-and-workflows`, `auth-and-authorization`, `validation-and-input`,
   `inertia-frontend`, `testing-laravel-rust-apps` — the framework parts this crate builds on.
 - `upgrading-laravel-rust` — raising laravel-rust to a new release, with the upgrade guide its docs bring.
+- `ai-sdk` — agents and tools with the framework's AI SDK, which this crate doesn't use.
 - `rust-best-practices` — general Rust: borrowing, errors, clippy, docs.
 
 When skills disagree, the Laravel for Rust skills win for anything the framework covers.
