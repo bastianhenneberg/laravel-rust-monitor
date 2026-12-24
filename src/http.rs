@@ -14,7 +14,7 @@ use laravel::http::{Middleware, Next};
 use laravel::inertia;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
-use laravel_rust_support::{ClientKey, same_hash, sha256_hex};
+use laravel_rust_support::{same_hash, sha256_hex};
 use serde::Serialize;
 
 use crate::health::{self, Outside, Status};
@@ -95,7 +95,7 @@ pub async fn health(request: Request) -> laravel::Result<Response> {
         .is_some_and(|given| same_hash(&sha256_hex(key), &sha256_hex(given)));
     if !is_key {
         // Only wrong keys count: a neighbor in the same `/64` must not keep the checker's own key out.
-        let failures = format!("monitor-health:{}", ClientKey::from(request.ip()));
+        let failures = format!("monitor-health:{}", request.ip_network());
         let failure_limit = Limit::per_minute(FAILED_HEALTH_CHECKS_PER_MINUTE);
         rate_limit::check(&failures, failure_limit).await??;
         rate_limit::hit(&failures, failure_limit).await?;
