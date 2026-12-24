@@ -49,9 +49,9 @@ Application::configure().with_providers(|providers| {
 });
 ```
 
-Without settings, a page is slow from 1 s, a query from 100 ms and a job from 5 s; `/up`, the routes of
-laravel-rust-devtools (`/_devtools-routes`) and the framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`)
-are left out; measurements are kept for 14 days, the history of errors for 30.
+Without settings, a page is slow from 1 s, a query from 100 ms and a job from 5 s; the routes of laravel-rust-devtools
+(`/_devtools-routes`) and the framework's own tables (`jobs`, `sessions`, `cache`, `cache_locks`) are left out;
+measurements are kept for 14 days, the history of errors for 30.
 
 | Setting | What it does |
 | --- | --- |
@@ -398,7 +398,8 @@ it notice, each off until its variable is set:
   with `Retry-After` for every further wrong key until the minute is over; an IPv6 client counts by its `/64`. The right
   key always gets through: it is long and random, so guessing it is hopeless anyway, and the limit only keeps the load
   down, while a neighbor in the same `/64` can't keep your checker out. It answers whether the monitor is switched on or
-  off. An open `/up` that only says the server answers, as Laravel's, is a one-line route of your own.
+  off. For an open `/up` that only says the server answers, the framework has `routing.health("/up")`; it
+  answers before the monitor's middleware, so it isn't counted.
 
 # The routes
 

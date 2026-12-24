@@ -188,9 +188,9 @@ impl<U> std::fmt::Debug for MonitorServiceProvider<U> {
 }
 
 impl<U> MonitorServiceProvider<U> {
-    /// The monitor with its defaults: a page is slow from 1 s, a query from 100 ms, a job from 5 s; `/up`, the
-    /// routes of laravel-rust-devtools (`/_devtools-routes`) and the framework's own tables (`jobs`, `sessions`,
-    /// `cache`, `cache_locks`) are left out; measurements are kept for 14 days, the history of errors for 30.
+    /// The monitor with its defaults: a page is slow from 1 s, a query from 100 ms, a job from 5 s; the routes
+    /// of laravel-rust-devtools (`/_devtools-routes`) and the framework's own tables (`jobs`, `sessions`, `cache`,
+    /// `cache_locks`) are left out; measurements are kept for 14 days, the history of errors for 30.
     #[must_use]
     pub fn new() -> Self {
         Self::default()

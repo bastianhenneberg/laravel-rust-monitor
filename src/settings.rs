@@ -31,9 +31,7 @@ impl Default for Settings {
             slow_job: Duration::from_secs(5),
             // The routes of laravel-rust-devtools, which it serves at `/_devtools` from `/_devtools-routes`: the
             // toolbar's own requests aren't the application's pages.
-            ignored_routes: ["/up", "/_devtools-routes", "/_devtools-routes/*"]
-                .map(str::to_owned)
-                .to_vec(),
+            ignored_routes: ["/_devtools-routes", "/_devtools-routes/*"].map(str::to_owned).to_vec(),
             // The framework's own bookkeeping: polling the queue and reading the session are slow when the
             // database is busy, which the application's own queries show better.
             ignored_tables: ["jobs", "sessions", "cache", "cache_locks"].map(str::to_owned).to_vec(),
@@ -98,8 +96,6 @@ mod tests {
             Duration::from_secs(30)
         );
         assert_eq!(settings.slow_request_threshold("/users"), Duration::from_secs(1));
-        assert!(settings.ignores_route("/up"));
-        assert!(!settings.ignores_route("/upload"));
     }
 
     #[test]

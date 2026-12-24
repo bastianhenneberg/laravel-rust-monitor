@@ -55,10 +55,10 @@ fn committing(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServiceProvide
             ));
         })
         .with_routing(|routing, _| {
+            routing.health("/up");
             routing.web(|route| {
                 route.get("/users/{user}", async || "a user");
                 route.get("/health/ping", async || "pong");
-                route.get("/up", async || "up");
                 route.get("/_devtools-routes/api/traces/{id}/summary", async || "a summary");
                 route.get("/_devtools-routes/api/traces/{id}", fail);
                 route.get("/fail", fail);
