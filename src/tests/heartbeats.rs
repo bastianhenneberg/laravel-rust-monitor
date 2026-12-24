@@ -1,9 +1,8 @@
 //! Signs of life. The scheduler runs here with `schedule:run` at a fixed time, as cron would start it.
 
-use super::capture::Log;
 use super::*;
 
-async fn heartbeat(name: &str) -> crate::heartbeat::HeartbeatRecord {
+pub(super) async fn heartbeat(name: &str) -> crate::heartbeat::HeartbeatRecord {
     crate::heartbeat::HeartbeatRecord::query()
         .filter(crate::heartbeat::HeartbeatRecord::name.eq(name))
         .first()
@@ -13,7 +12,7 @@ async fn heartbeat(name: &str) -> crate::heartbeat::HeartbeatRecord {
 }
 
 /// The error groups of signs of life that didn't come: type, where, how often.
-async fn lapses() -> Vec<(String, String, i64)> {
+pub(super) async fn lapses() -> Vec<(String, String, i64)> {
     db::table("monitor_issues")
         .select(["exception_type", "origin", "occurrences"])
         .filter(col("exception_type").like("monitor::%"))
@@ -862,42 +861,17 @@ async fn a_check_that_read_a_task_as_late_doesnt_mark_it_once_it_came(app: Appli
     assert!(read.missed_at.is_none() && read.due_at < Some(at("2026-12-10T12:00:00Z")));
 
     app.command("schedule:run").await;
-    let marked = crate::heartbeat::mark_missed(read.id, at("2026-12-10T12:00:00Z"))
+    let monitor = app.resolve::<Monitor>().await;
+    crate::heartbeat::report_missed(&monitor, &read, at("2026-12-10T12:00:00Z"))
         .await
         .unwrap();
 
-    assert!(!marked);
     assert_eq!(heartbeat("hourly-report").await.missed_at, None);
+    assert_eq!(lapses().await, []);
 }
 
 #[laravel::test(app = create_watching)]
-async fn a_write_that_cant_look_whether_a_sign_of_life_came_back_logs_it_and_keeps_what_it_wrote(app: Application) {
-    // MySQL commits the test's own transaction on a schema change; PostgreSQL and SQLite show it.
-    if db::transaction(async |tx| Ok(tx.driver())).await.unwrap() == db::Driver::MySql {
-        return;
-    }
-    let _mails = mail::fake();
-    crate::activate().await.unwrap();
-    app.travel_to(at("2026-12-10T10:00:00Z"));
-    app.command("schedule:run").await;
-    all_but_seen_at("hourly-report", at("2026-12-10T11:06:00Z")).await;
-    app.travel_to(at("2026-12-10T11:06:00Z"));
-    let monitor = app.resolve::<Monitor>().await;
-    crate::heartbeat::check(&monitor).await.unwrap();
-    db::query!("drop table monitor_heartbeats").statement().await.unwrap();
-    let log = Log::default();
-    let capturing = log.capture();
-
-    let written = crate::writer::write(&monitor).await;
-
-    drop(capturing);
-    written.unwrap();
-    assert_eq!(open_lapses().await, ["hourly-report"]);
-    assert!(log.text().contains("The monitor couldn't write what it counted."));
-}
-
-#[laravel::test(app = create_watching)]
-async fn a_report_written_after_its_task_came_back_is_resolved_so_the_next_outage_is_mailed(app: Application) {
+async fn a_report_whose_task_came_back_before_its_mail_is_mailed_and_so_is_the_next_outage(app: Application) {
     let mails = mail::fake();
     crate::activate().await.unwrap();
     let to_ben = || {
@@ -911,25 +885,19 @@ async fn a_report_written_after_its_task_came_back_is_resolved_so_the_next_outag
     app.command("schedule:run").await;
     all_but_seen_at("hourly-report", at("2026-12-10T11:06:00Z")).await;
     app.travel_to(at("2026-12-10T11:06:00Z"));
-    // A check marks the task late; its report waits in the process for the next write.
+    // A check reports the task as late; its mail waits for the next flush.
     let monitor = app.resolve::<Monitor>().await;
     crate::heartbeat::check(&monitor).await.unwrap();
-    // The task starts before that write, and finds no report to resolve yet.
-    db::table("monitor_heartbeats")
-        .filter(col("name").eq("hourly-report"))
-        .update(db::values! {
-            last_seen_at: at("2026-12-10T11:06:00Z"),
-            due_at: at("2026-12-10T12:05:00Z"),
-            missed_at: None::<Timestamp>,
-        })
-        .await
-        .unwrap();
-    app.tick("monitor").await.unwrap();
+    assert_eq!(open_lapses().await, ["hourly-report"]);
+    // The task starts before that.
+    all_but_seen_at("hourly-report", at("2026-12-10T11:59:00Z")).await;
+    app.travel_to(at("2026-12-10T12:00:00Z"));
+    app.command("schedule:run").await;
     assert_eq!(open_lapses().await, Vec::<String>::new());
     assert_eq!(to_ben(), 1);
 
-    all_but_seen_at("hourly-report", at("2026-12-10T12:06:00Z")).await;
-    app.travel_to(at("2026-12-10T12:06:00Z"));
+    all_but_seen_at("hourly-report", at("2026-12-10T13:06:00Z")).await;
+    app.travel_to(at("2026-12-10T13:06:00Z"));
     app.tick("monitor").await.unwrap();
 
     assert_eq!(open_lapses().await, ["hourly-report"]);

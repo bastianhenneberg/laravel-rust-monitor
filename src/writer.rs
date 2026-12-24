@@ -53,9 +53,6 @@ pub(crate) async fn write(monitor: &Monitor) -> laravel::Result<Window> {
     })
     .await?;
     monitor.recorder.forget(&window, laravel::now().timestamp());
-    // Written is written: what fails after the commit is logged, so that the caller, such as the scheduler's return,
-    // goes on.
-    logged(heartbeat::settle_returned(&window.issues).await);
     if window.overflow > 0 {
         tracing::warn!(
             dropped = window.overflow,
@@ -66,7 +63,7 @@ pub(crate) async fn write(monitor: &Monitor) -> laravel::Result<Window> {
 }
 
 /// Writes the error groups of a window, adding to the occurrences of those already stored, then counts their hours.
-async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
+pub(crate) async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
     if issues.is_empty() {
         return Ok(());
     }

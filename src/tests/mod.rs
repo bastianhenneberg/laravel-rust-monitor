@@ -5,6 +5,7 @@ mod capture;
 mod health;
 mod heartbeats;
 mod housekeeping;
+mod lost_reply;
 mod recording;
 
 use std::collections::HashMap;
@@ -36,6 +37,11 @@ fn configure() -> ApplicationBuilder {
 
 /// The test application, with its monitor changed by `adjust`.
 fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServiceProvider<Admin>) -> ApplicationBuilder {
+    committing(adjust).refresh_database()
+}
+
+/// The application as it runs outside a test: each statement on the database at `DATABASE_URL` commits.
+fn committing(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServiceProvider<Admin>) -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_migrations(test_migrations())
@@ -111,7 +117,6 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
                 .when(async || false)
                 .name("never-today");
         })
-        .refresh_database()
 }
 
 async fn nightly_import() -> laravel::Result<()> {

@@ -259,19 +259,20 @@ Every minute each server process and queue worker, and `monitor:heartbeat` itsel
 plus the grace period, with one indexed query, and with one more for reports nobody announced yet and mails to try
 again. Each time the scheduler starts or skips a task, at most once a minute in each process, the monitor writes its row
 with one upsert and up to three updates of a single row by a unique index: one resolves an open report, two keep the
-expression before a change. A worker's answer costs one update and one more for the report. A write that holds a report
-of a missed sign of life looks once more whether it came back meanwhile. What is late is reported once, as an error
+expression before a change. A worker's answer costs one update and one more for the report. What is late is marked and
+reported in one transaction, so that a lost connection never leaves it marked without its report, once, as an error
 group of its kind (`monitor::SchedulerStopped`, `monitor::QueueStalled`, `monitor::TaskMissed`), and so reaches the
 [mail](#mail). Unlike an error's, its mail goes out from the tick at once, not through the queue, which may be the one
-that stalled, and past the hour's limit on mails, as it comes once an outage. When the mail server turns it away, it is
-tried again for the recipients it didn't reach, and for them alone: after 1, 5, 15 and 60 minutes, each time by one
-process, then it is given up and logged. The framework doesn't let a package tell a lasting refusal from a passing one,
-so an address that no longer exists is tried those four times as well. A sign of life that flaps, stopping and coming
-back, gets no more than three mails within the hour from the first; the third says until when its outages go without
-one, and so does the page. When the sign of life comes again, its error group is resolved, so that the next time it
-stops is a new outage, reported and mailed again. While the scheduler is late, the tasks it didn't start are not
-reported on their own. A scheduler that comes back after no one checked, such as where it is the only process, reports
-that it stopped when it comes back.
+that stalled, and past the hour's limit on mails, as it comes once an outage. When the mail server turns it away, or the
+process stops before it mailed everyone, it is tried again for the recipients it didn't reach, and for them alone: after
+1, 5, 15 and 60 minutes, each time by one process, then it is given up and logged. A mail server that takes more than a
+minute for one mail may so deliver it twice, rather than not at all. The framework doesn't let a package tell a lasting
+refusal from a passing one, so an address that no longer exists is tried those four times as well. A sign of life that
+flaps, stopping and coming back, gets no more than three mails within the hour from the first; the third says until when
+its outages go without one, and so does the page. When the sign of life comes again, its error group is resolved, so
+that the next time it stops is a new outage, reported and mailed again. While the scheduler is late, the tasks it didn't
+start are not reported on their own. A scheduler that comes back after no one checked, such as where it is the only
+process, reports that it stopped when it comes back.
 
 The page `/monitor/heartbeats` lists them, with each one's schedule, last sign of life, last run and the time it is due
 by; the front page counts what is late, and so does `HealthSnapshot::heartbeats`. A task taken out of the schedule is

@@ -124,11 +124,11 @@ async fn announce_groups<U: MonitorViewer>(
         return Ok(());
     }
     for issue in due {
-        if !claim(issue.id).await? {
-            continue;
-        }
         if let Some(lapse) = Lapse::from_exception_type(&issue.exception_type) {
             mail_lapse(&recipients, &issue, lapse).await?;
+            continue;
+        }
+        if !db::transaction(async |_| claim(issue.id).await).await? {
             continue;
         }
         if rate_limit::attempt("monitor:mail", Limit::per_hour(MAILS_AN_HOUR))
@@ -150,29 +150,63 @@ async fn announce_groups<U: MonitorViewer>(
 /// comes once an outage, so it goes past the hour's limit on errors, but one that flaps gets no more than a few an
 /// hour. A recipient it doesn't reach gets it in a later try of its own.
 async fn mail_lapse<U: MonitorViewer>(recipients: &[U], issue: &Due, lapse: Lapse) -> laravel::Result<()> {
-    let now = laravel::now().timestamp();
-    let paused_until = match heartbeat::lapse_mail(lapse, &issue.origin, now).await? {
-        LapseMail::Paused => return Ok(()),
-        LapseMail::Send => None,
-        LapseMail::Last { paused_until } => Some(paused_until),
+    let paused_until = match claim_lapse(recipients, issue, lapse).await? {
+        None | Some(LapseMail::Paused) => return Ok(()),
+        Some(LapseMail::Send) => None,
+        Some(LapseMail::Last { paused_until }) => Some(paused_until),
     };
     for recipient in recipients {
+        let address = recipient.mail_address();
         let mail = recipient
             .with_locale(async { lapse_mail(recipient, issue, lapse, paused_until) })
             .await;
-        if let Err(error) = mail::to(recipient.mail_address()).send(mail).await {
-            tracing::warn!(%error, "The monitor couldn't mail that a sign of life didn't come. It tries again.");
-            db::table("monitor_lapse_mails")
-                .insert_or_ignore(values! {
-                    issue_id: issue.id,
-                    address: recipient.mail_address().email(),
-                    retries: 0,
-                    retry_at: now.checked_add(LAPSE_RETRIES[0])?,
-                })
-                .await?;
+        match mail::to(address.clone()).send(mail).await {
+            Ok(_) => {
+                db::table("monitor_lapse_mails")
+                    .filter(col("issue_id").eq(issue.id) & col("address").eq(address.email()))
+                    .delete()
+                    .await?;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "The monitor couldn't mail that a sign of life didn't come. It tries again.");
+            }
         }
     }
     Ok(())
+}
+
+/// Claims the mails on the missed sign of life `issue` for this process, and notes each recipient as not reached yet
+/// in the same transaction; none when another process claimed them. A process that stops before it mailed everyone, or
+/// that lost the reply to its commit, leaves the others to the later tries.
+async fn claim_lapse<U: MonitorViewer>(
+    recipients: &[U],
+    issue: &Due,
+    lapse: Lapse,
+) -> laravel::Result<Option<LapseMail>> {
+    let now = laravel::now().timestamp();
+    let retry_at = now.checked_add(LAPSE_RETRIES[0])?;
+    db::transaction(async |_| {
+        if !claim(issue.id).await? {
+            return Ok(None);
+        }
+        let mail = heartbeat::lapse_mail(lapse, &issue.origin, now).await?;
+        if mail != LapseMail::Paused {
+            let unreached: Vec<_> = recipients
+                .iter()
+                .map(|recipient| {
+                    values! {
+                        issue_id: issue.id,
+                        address: recipient.mail_address().email(),
+                        retries: 0,
+                        retry_at: retry_at,
+                    }
+                })
+                .collect();
+            db::table("monitor_lapse_mails").insert_or_ignore(unreached).await?;
+        }
+        Ok(Some(mail))
+    })
+    .await
 }
 
 /// A recipient a mail on a missed sign of life didn't reach.
@@ -254,8 +288,10 @@ async fn reached(id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Whether this process announces the group: the one whose update marks it wins, however many processes saw it. An
-/// error at most once: when queueing its mail fails after, the group stays without one rather than getting two.
+/// Whether this process announces the group: the one whose update marks it wins, however many processes saw it. Run in
+/// a transaction, where the framework doesn't run the update again after a lost connection, and then finds the group
+/// marked by its own first run. An error at most once: when queueing its mail fails after, the group stays without one
+/// rather than getting two.
 pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
     let marked = db::table("monitor_issues")
         .filter(col("id").eq(issue) & col("notified_at").is_null())

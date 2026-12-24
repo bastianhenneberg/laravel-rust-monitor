@@ -257,30 +257,6 @@ impl Recorder {
         );
     }
 
-    /// Counts a sign of life that didn't come as an error group of its own, `fingerprint`, with `message` as it is: it
-    /// holds no value of a user.
-    pub(crate) fn record_lapse(
-        &self,
-        fingerprint: Fingerprint,
-        exception_type: &str,
-        message: &str,
-        place: Place,
-        at: Timestamp,
-    ) {
-        self.count_issue(
-            fingerprint,
-            Occurrences {
-                exception_type: exception_type.to_owned(),
-                location: None,
-                message: masking::truncated(message, NAME_LENGTH),
-                place: place.truncated(NAME_LENGTH),
-                count: 1,
-                first_at: at,
-                last_at: at,
-            },
-        );
-    }
-
     fn count_issue(&self, fingerprint: Fingerprint, new: Occurrences) {
         let mut window = self.window();
         let Window { issues, overflow, .. } = &mut *window;
@@ -346,7 +322,7 @@ impl Recorder {
 }
 
 impl Place {
-    fn truncated(self, length: usize) -> Self {
+    pub(crate) fn truncated(self, length: usize) -> Self {
         match self {
             Place::Request { method, route } => Place::Request {
                 method,

@@ -27,6 +27,7 @@ use crate::masking;
 use crate::recorder::{Fingerprint, NAME_LENGTH, Occurrences, Place};
 use crate::switch;
 use crate::viewer::{MonitorViewer, allowed};
+use crate::writer;
 
 /// The monitor's own scheduled task, every minute.
 pub(crate) const HEARTBEAT_TASK: &str = "monitor:heartbeat";
@@ -176,6 +177,11 @@ impl Pace {
         let mut retried = self.lapses_retried.lock().unwrap_or_else(PoisonError::into_inner);
         retried.replace(minute_of(at)) != Some(minute_of(at))
     }
+
+    /// Lets the next look at the reports of missed signs of life happen in this minute, too: one was just written.
+    fn look_for_lapses_again(&self) {
+        *self.lapses_retried.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 }
 
 /// The signs of life, the scheduler first, then the queues, then the tasks, each by name.
@@ -291,26 +297,31 @@ pub(crate) async fn seen(monitor: &Monitor, task: &TaskInfo, ran: bool) -> larav
 /// to the one before within a day is taken for two, and warned about once.
 async fn note_expression(sign: &Sign<'_>, now: Timestamp) -> laravel::Result<()> {
     let changes = col("fingerprint").eq(sign.fingerprint.as_str()) & col("expression").ne(sign.expression);
-    let shared = db::table("monitor_heartbeats")
-        .filter(
-            changes.clone()
-                & col("shared_name_at").is_null()
-                & col("previous_expression").eq(sign.expression)
-                & col("expression_changed_at").gt(now.checked_sub(SHARED_NAME_WITHIN)?),
-        )
-        .update(values! { shared_name_at: now })
-        .await?
-        == 1;
+    let day_ago = now.checked_sub(SHARED_NAME_WITHIN)?;
+    let shared = db::transaction(async |_| {
+        let shared = db::table("monitor_heartbeats")
+            .filter(
+                changes.clone()
+                    & col("shared_name_at").is_null()
+                    & col("previous_expression").eq(sign.expression)
+                    & col("expression_changed_at").gt(day_ago),
+            )
+            .update(values! { shared_name_at: now })
+            .await?
+            == 1;
+        db::table("monitor_heartbeats")
+            .filter(changes)
+            .update(values! { previous_expression: db::raw!("expression"), expression_changed_at: now })
+            .await?;
+        Ok(shared)
+    })
+    .await?;
     if shared {
         tracing::warn!(
             task = %sign.name,
             "Two scheduled tasks seem to share a name, so the monitor watches them as one. Give them names of their own."
         );
     }
-    db::table("monitor_heartbeats")
-        .filter(changes)
-        .update(values! { previous_expression: db::raw!("expression"), expression_changed_at: now })
-        .await?;
     Ok(())
 }
 
@@ -358,26 +369,31 @@ async fn send_to(monitor: &Monitor, queue: &str) -> laravel::Result<()> {
     let resend = col("sent_at").is_null()
         | (col("missed_at").is_null() & col("sent_at").le(now.checked_sub(waited)?))
         | col("sent_at").le(now.checked_sub(RESEND_WHILE_MISSED)?);
-    // A job sent while the last is still waiting keeps the time the last was due by. MySQL assigns from left to
-    // right, so `due_at` reads `sent_at` before it changes.
-    let sent = db::table("monitor_heartbeats")
-        .filter(col("fingerprint").eq(fingerprint.as_str()) & resend)
-        .update(values! {
-            due_at: db::raw!("case when sent_at is null then {due_at} else due_at end"),
-            sent_at: now,
-        })
-        .await?
-        == 1
-        || db::table("monitor_heartbeats")
-            .insert_or_ignore(values! {
-                kind: HeartbeatKind::Queue,
-                fingerprint: fingerprint.as_str(),
-                name: queue,
+    // In a transaction, as `mark_missed`: the row counts say whether this process sends the job.
+    let sent = db::transaction(async |_| {
+        // A job sent while the last is still waiting keeps the time the last was due by. MySQL assigns from left to
+        // right, so `due_at` reads `sent_at` before it changes.
+        let sent_again = db::table("monitor_heartbeats")
+            .filter(col("fingerprint").eq(fingerprint.as_str()) & resend)
+            .update(values! {
+                due_at: db::raw!("case when sent_at is null then {due_at} else due_at end"),
                 sent_at: now,
-                due_at: due_at,
             })
             .await?
             == 1;
+        Ok(sent_again
+            || db::table("monitor_heartbeats")
+                .insert_or_ignore(values! {
+                    kind: HeartbeatKind::Queue,
+                    fingerprint: fingerprint.as_str(),
+                    name: queue,
+                    sent_at: now,
+                    due_at: due_at,
+                })
+                .await?
+                == 1)
+    })
+    .await?;
     if !sent {
         return Ok(());
     }
@@ -441,8 +457,10 @@ pub(crate) async fn check(monitor: &Monitor) -> laravel::Result<()> {
             .exists()
             .await?;
     for record in late {
-        if mark_missed(record.id, now).await? && !(scheduler_stopped && record.kind == HeartbeatKind::Task) {
-            record_lapse(monitor, &record, now);
+        if scheduler_stopped && record.kind == HeartbeatKind::Task {
+            mark_missed(record.id, now).await?;
+        } else {
+            report_missed(monitor, &record, now).await?;
         }
     }
     Ok(())
@@ -460,10 +478,8 @@ async fn scheduler_back(monitor: &Monitor, now: Timestamp) -> laravel::Result<()
     else {
         return Ok(());
     };
-    if scheduler.missed_at.is_none() && mark_missed(scheduler.id, now).await? {
-        record_lapse(monitor, &scheduler, now);
-        // Written now, so that the scheduler's return resolves the group it opens; its mail goes out all the same.
-        crate::writer::write(monitor).await?;
+    if scheduler.missed_at.is_none() {
+        report_missed(monitor, &scheduler, now).await?;
     }
     db::table("monitor_heartbeats")
         .filter(col("kind").eq(HeartbeatKind::Task) & col("missed_at").is_null() & col("due_at").lt(now))
@@ -472,9 +488,31 @@ async fn scheduler_back(monitor: &Monitor, now: Timestamp) -> laravel::Result<()
     Ok(())
 }
 
-/// Marks the sign of life `id` missed; whether this process marked it, and so reports it. Only while it is still late:
-/// it may have come since the check read it.
-pub(crate) async fn mark_missed(id: i64, now: Timestamp) -> laravel::Result<bool> {
+/// Marks the sign of life `record` missed and writes its report, both or neither: the process whose update marks it
+/// writes the report, and no other looks at it again, so a mark without its report would keep the outage quiet.
+///
+/// In a transaction the framework doesn't run a statement again after a lost connection. Outside one, a second run of
+/// the update would find the row marked by the first, and take the outage for reported by another process. Here a lost
+/// connection either undoes both, and the next check reports the outage, or kept both, and the next look at unannounced
+/// reports mails it.
+pub(crate) async fn report_missed(monitor: &Monitor, record: &HeartbeatRecord, now: Timestamp) -> laravel::Result<()> {
+    let marked = db::transaction(async |tx| {
+        let marked = mark_missed(record.id, now).await?;
+        if marked {
+            writer::write_issues(tx.driver(), &HashMap::from([lapse_of(record, now)])).await?;
+        }
+        Ok(marked)
+    })
+    .await?;
+    if marked {
+        monitor.pace.look_for_lapses_again();
+    }
+    Ok(())
+}
+
+/// Marks the sign of life `id` missed; whether this marked it. Only while it is still late: it may have come since the
+/// check read it.
+async fn mark_missed(id: i64, now: Timestamp) -> laravel::Result<bool> {
     let marked = db::table("monitor_heartbeats")
         .filter(col("id").eq(id) & col("missed_at").is_null() & col("due_at").lt(now))
         .update(values! { missed_at: now })
@@ -510,7 +548,7 @@ async fn came_back(kind: HeartbeatKind, name: &str) -> laravel::Result<()> {
 }
 
 /// Whether an outage of the sign of life `name` reported as `lapse` gets a mail: no more than a few within the hour
-/// from the first, counted where all processes see it.
+/// from the first, counted where all processes see it. Counts in the transaction that claims the mail.
 pub(crate) async fn lapse_mail(lapse: Lapse, name: &str, now: Timestamp) -> laravel::Result<LapseMail> {
     let hour_ago = now.checked_sub(LAPSE_MAILS_WITHIN)?;
     let this = col("kind").eq(lapse.kind()) & col("name").eq(name);
@@ -559,38 +597,12 @@ pub(crate) enum LapseMail {
     Paused,
 }
 
-/// Resolves the reports just written of signs of life that came again before they were: a check marked one late and
-/// counted its report, then it came and found no report to resolve yet. Run after the write, so that either this sees
-/// it came or its return sees the report.
-pub(crate) async fn settle_returned(issues: &HashMap<Fingerprint, Occurrences>) -> laravel::Result<()> {
-    for (fingerprint, issue) in issues {
-        let Some(lapse) = Lapse::from_exception_type(&issue.exception_type) else {
-            continue;
-        };
-        let (Place::Task { name } | Place::Job { name }) = &issue.place else {
-            continue;
-        };
-        let still_missed = HeartbeatRecord::query()
-            .filter(HeartbeatRecord::kind.eq(lapse.kind()))
-            .filter(HeartbeatRecord::name.eq(name.as_str()))
-            .filter(HeartbeatRecord::missed_at.is_not_null())
-            .exists()
-            .await?;
-        if !still_missed {
-            db::table("monitor_issues")
-                .filter(col("fingerprint").eq(fingerprint.to_hex()) & col("resolved_at").is_null())
-                .update(values! { resolved_at: laravel::now().timestamp() })
-                .await?;
-        }
-    }
-    Ok(())
-}
-
 fn lapse_fingerprint(lapse: Lapse, name: &str) -> Fingerprint {
     Fingerprint::of(&["heartbeat", lapse.exception_type(), name])
 }
 
-fn record_lapse(monitor: &Monitor, record: &HeartbeatRecord, at: Timestamp) {
+/// The report of a sign of life that didn't come, as an error group of its own.
+fn lapse_of(record: &HeartbeatRecord, at: Timestamp) -> (Fingerprint, Occurrences) {
     let lapse = Lapse::of(record.kind);
     let place = match record.kind {
         HeartbeatKind::Queue => Place::Job {
@@ -600,13 +612,19 @@ fn record_lapse(monitor: &Monitor, record: &HeartbeatRecord, at: Timestamp) {
             name: record.name.clone(),
         },
     };
-    monitor.recorder.record_lapse(
+    let expression = record.expression.as_deref().unwrap_or_default();
+    (
         lapse_fingerprint(lapse, &record.name),
-        lapse.exception_type(),
-        record.expression.as_deref().unwrap_or_default(),
-        place,
-        at,
-    );
+        Occurrences {
+            exception_type: lapse.exception_type().to_owned(),
+            location: None,
+            message: masking::truncated(expression, NAME_LENGTH),
+            place: place.truncated(NAME_LENGTH),
+            count: 1,
+            first_at: at,
+            last_at: at,
+        },
+    )
 }
 
 /// Forgets what was expected while the monitor was off, so that switching it on reports nothing that happened before:
