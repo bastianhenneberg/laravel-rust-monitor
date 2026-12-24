@@ -8,6 +8,7 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::lang;
 use laravel::pagination::Paginator;
 use laravel::prelude::*;
 use laravel_rust_mcp_access::{Called, Effect, McpHolder, McpRequest, SwitchedOn, Tool, arguments};
@@ -17,7 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::heartbeat;
 use crate::issue::{self, Issue, IssueFilter, IssueKind, IssueStatus};
 use crate::report::{self, Direction, Period, ReportFilter, TimingSort};
-use crate::text::MonitorText;
+use crate::text;
 use crate::viewer::{MonitorViewer, allowed};
 
 /// A holder of MCP tokens who may be someone the monitor asks: the application's user behind a token.
@@ -65,14 +66,6 @@ pub trait MonitorHolder: McpHolder {
     /// The person behind the token; none for a holder who is no person, such as a service account, whom the tools
     /// answer "not found", since resolving a group names who did it.
     fn monitor_viewer(&self) -> Option<&Self::Viewer>;
-
-    /// A tool's description in the holder's language: the person's translation, or the English without one.
-    fn describe(&self, text: MonitorText) -> String {
-        match self.monitor_viewer() {
-            Some(viewer) => viewer.translate(text),
-            None => text.english(),
-        }
-    }
 }
 
 /// The monitor's tools, in `area` of the application.
@@ -138,19 +131,20 @@ impl Action {
         }
     }
 
-    fn text(self) -> MonitorText {
-        match self {
-            Action::Overview => MonitorText::OverviewTool,
-            Action::Issues => MonitorText::IssuesTool,
-            Action::Issue => MonitorText::IssueTool,
-            Action::Resolve => MonitorText::ResolveTool,
-            Action::Reopen => MonitorText::ReopenTool,
-            Action::Routes => MonitorText::RoutesTool,
-            Action::Queries => MonitorText::QueriesTool,
-            Action::Jobs => MonitorText::JobsTool,
-            Action::Heartbeats => MonitorText::HeartbeatsTool,
-            Action::ForgetHeartbeat => MonitorText::HeartbeatForgetTool,
-        }
+    /// What it does, in the current language.
+    fn description(self) -> String {
+        lang::get!(match self {
+            Action::Overview => text::tools::OVERVIEW,
+            Action::Issues => text::tools::ISSUES,
+            Action::Issue => text::tools::ISSUE,
+            Action::Resolve => text::tools::RESOLVE,
+            Action::Reopen => text::tools::REOPEN,
+            Action::Routes => text::tools::ROUTES,
+            Action::Queries => text::tools::QUERIES,
+            Action::Jobs => text::tools::JOBS,
+            Action::Heartbeats => text::tools::HEARTBEATS,
+            Action::ForgetHeartbeat => text::tools::FORGET_HEARTBEAT,
+        })
     }
 
     fn schema(self) -> Value {
@@ -250,8 +244,8 @@ impl<H: MonitorHolder> Tool<H> for MonitorTool<H> {
         }
     }
 
-    fn description(&self, user: &H) -> String {
-        user.describe(self.action.text())
+    fn description(&self, _: &H) -> String {
+        self.action.description()
     }
 
     fn input_schema(&self) -> Map<String, Value> {

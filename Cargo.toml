@@ -13,6 +13,7 @@ categories = ["web-programming", "development-tools::profiling"]
 include = [
     "/src/**",
     "/database/**",
+    "/lang/**",
     "/tests/migrations/**",
     "/resources/js/pages/**",
     "/resources/js/vendor/**",
@@ -83,13 +84,12 @@ typescript = ["dep:ts-rs"]
 mcp = ["dep:laravel-rust-mcp-access", "dep:serde_json"]
 
 [dev-dependencies]
+# Reads the German texts in the test that compares them with the package's; the feature `mcp` brings it otherwise.
+serde_json = "1"
 # Reads what the monitor logs where it mustn't fail. MIT, the framework's own logging, so no new crate.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # The tokens the MCP tests sign in with, as an application issues them.
 laravel-rust-api-tokens = "0.8"
-# The mails and texts in the recipient's language of the README and of `MonitorViewer`, compiled as their doctests;
-# without its Inertia and templates, so the tests without the `ui` feature still build the framework without them.
-laravel-rust-localization = { version = "0.8", default-features = false }
 laravel-rust = { version = "0.5.0", default-features = false, features = [
     "database",
     "database-postgres",

@@ -10,7 +10,7 @@ use laravel_rust_monitor::events::HeartbeatForgotten;
 use laravel_rust_monitor::heartbeat::HeartbeatKind;
 use serde_json::Value;
 
-use crate::common::mcp::{call, create_mcp, rpc, token};
+use crate::common::mcp::{call, configure_mcp, create_mcp, rpc, token};
 use crate::common::{User, heartbeat, issue, timing};
 
 const NOT_FOUND: &str = "[mcp-access.not_found] Not found.";
@@ -283,6 +283,26 @@ async fn clients_learn_which_tools_only_read(app: Application) -> laravel::Resul
         listed["result"]["tools"][3]["description"]
             .as_str()
             .is_some_and(|text| text.starts_with("Marks an error group resolved."))
+    );
+
+    Ok(())
+}
+
+/// The application whose language is German.
+fn in_german() -> Application {
+    configure_mcp().with_env("APP_LOCALE", "de").create()
+}
+
+#[laravel::test(app = in_german)]
+async fn the_tools_are_described_in_the_language_of_the_application(app: Application) -> laravel::Result<()> {
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+
+    let listed = rpc(&app, &token, "tools/list", json!({})).await.json();
+
+    assert_eq!(
+        listed["result"]["tools"][4]["description"],
+        json!("Öffnet eine erledigte Fehlergruppe wieder.")
     );
 
     Ok(())

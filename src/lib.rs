@@ -88,7 +88,6 @@ use laravel::time::ExactDuration;
 pub use health::{DiskSpace, HealthSnapshot, snapshot};
 pub use menu::{MenuItem, menu};
 pub use switch::{activate, deactivate, is_active};
-pub use text::MonitorText;
 #[cfg(feature = "ui")]
 pub use ui::assert_ui_current;
 pub use viewer::MonitorViewer;
@@ -318,6 +317,7 @@ impl<U: MonitorViewer> ServiceProvider for MonitorServiceProvider<U> {
         };
         app.instance(monitor.clone());
         app.migrations().add(migrations());
+        app.translations(laravel::embed!("lang"));
         app.discover(env!("CARGO_CRATE_NAME"));
         schedule(app, &self.settings);
 

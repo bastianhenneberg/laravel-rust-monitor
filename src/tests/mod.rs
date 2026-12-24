@@ -27,7 +27,7 @@ use laravel::time::Timestamp;
 use crate::alert::IssueMail;
 use crate::histogram::Histogram;
 use crate::recorder::{Place, Window};
-use crate::{Monitor, MonitorServiceProvider, MonitorText, MonitorViewer};
+use crate::{Monitor, MonitorServiceProvider, MonitorViewer};
 
 laravel::db::migrations!(fn test_migrations = "tests/migrations");
 
@@ -43,7 +43,9 @@ fn configure_with(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServicePro
 /// The application as it runs outside a test: each statement on the database at `DATABASE_URL` commits.
 fn committing(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServiceProvider<Admin>) -> ApplicationBuilder {
     Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        // Not the crate's own directory, whose `lang` the application would read as its own: the German texts must
+        // come from the package.
+        .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
         .with_migrations(test_migrations())
         .with_providers(move |providers| {
             // The scheduler doesn't run in most tests: its sign of life is expected only where a test says so.
@@ -164,7 +166,7 @@ impl MonitorViewer for Admin {
     }
 
     fn mail_address(&self) -> Address {
-        Address::new(self.email)
+        Address::new(self.email).with_locale(if self.german { "de" } else { "en" })
     }
 
     fn monitor_recipients() -> impl Future<Output = laravel::Result<Vec<Self>>> + Send {
@@ -178,21 +180,6 @@ impl MonitorViewer for Admin {
                 german: false,
             },
         ]))
-    }
-
-    fn translate(&self, text: MonitorText) -> String {
-        if !self.german {
-            return text.english();
-        }
-        match text {
-            MonitorText::NewIssue { origin } => format!("Neuer Fehler in {origin}"),
-            MonitorText::IssueBack { origin } => format!("Fehler wieder da in {origin}"),
-            MonitorText::MoreIssues { count } => format!("{count} weitere neue Fehler"),
-            MonitorText::Open => "Im Monitor öffnen".to_owned(),
-            MonitorText::SchedulerStopped => "Der Scheduler läuft nicht".to_owned(),
-            MonitorText::TaskMissed { origin } => format!("Die geplante Aufgabe {origin} ist nicht gelaufen"),
-            other => other.english(),
-        }
     }
 }
 

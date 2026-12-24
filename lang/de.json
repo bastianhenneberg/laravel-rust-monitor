@@ -1,0 +1,27 @@
+{
+    ":count more new errors": {
+        "one": "1 weiterer neuer Fehler",
+        "other": ":count weitere neue Fehler"
+    },
+    "Error": "Fehler",
+    "Error back in :origin": "Fehler wieder da in :origin",
+    "In the code": "Im Code",
+    "It keeps failing and coming back: until :until, its outages go without a mail.": "Es fällt immer wieder aus und kommt zurück: Bis :until bleiben seine Ausfälle ohne Mail.",
+    "Marks an error group resolved. If it fails again, it is open again and announced again by mail.": "Markiert eine Fehlergruppe als erledigt. Schlägt sie wieder fehl, ist sie wieder offen und kommt wieder per Mail.",
+    "More new errors came up in the last hour than the monitor mails about one by one.": "In der letzten Stunde kamen mehr neue Fehler auf, als der Monitor einzeln meldet.",
+    "New error in :origin": "Neuer Fehler in :origin",
+    "No worker takes the jobs of the queue :origin": "Kein Worker holt die Jobs der Warteschlange :origin ab",
+    "One error group with how often it failed in each hour of the last seven days.": "Eine Fehlergruppe mit ihren Fehlschlägen je Stunde der letzten sieben Tage.",
+    "Open in the monitor": "Im Monitor öffnen",
+    "Opens a resolved error group again.": "Öffnet eine erledigte Fehlergruppe wieder.",
+    "Stops watching a sign of life, such as of a task the schedule no longer has. It is watched again once it comes again.": "Überwacht ein Lebenszeichen nicht mehr, etwa einer Aufgabe, die der Zeitplan nicht mehr hat. Kommt es wieder, wird es wieder überwacht.",
+    "The database queries that took longer than their threshold, by their shape with every value as `?`, the longest altogether first.": "Die Datenbankabfragen, die länger als ihre Schwelle brauchten, nach ihrer Form mit jedem Wert als `?`, die insgesamt längsten zuerst.",
+    "The error groups, one for each place in the code that fails, those that failed last first, 25 to a page: open ones unless asked otherwise, narrowed down by where they fail.": "Die Fehlergruppen, eine je Stelle im Code, die fehlschlägt, die zuletzt fehlgeschlagenen zuerst, 25 je Seite: offene, wenn nicht anders gewünscht, eingegrenzt danach, wo sie fehlschlagen.",
+    "The monitor at a glance over the last hour, day or week: open and new errors, requests, the share that failed, the 95th percentile of the response time and the slowest pages.": "Der Monitor auf einen Blick über die letzte Stunde, den letzten Tag oder die letzte Woche: offene und neue Fehler, Anfragen, der Anteil der fehlgeschlagenen, das 95. Perzentil der Antwortzeit und die langsamsten Seiten.",
+    "The pages with their response times over the last hour, day or week: count, failures, median, 95th and 99th percentile and longest, within 4.5 % of the exact value.": "Die Seiten mit ihren Antwortzeiten über die letzte Stunde, den letzten Tag oder die letzte Woche: Anzahl, Fehlschläge, Median, 95. und 99. Perzentil und längste, höchstens 4,5 % neben dem genauen Wert.",
+    "The queued jobs with their run times over the last hour, day or week, and the open error groups of jobs that failed for good.": "Die Jobs der Warteschlange mit ihren Laufzeiten über die letzte Stunde, den letzten Tag oder die letzte Woche, und die offenen Fehlergruppen endgültig fehlgeschlagener Jobs.",
+    "The scheduled task :origin didn't run": "Die geplante Aufgabe :origin ist nicht gelaufen",
+    "The scheduler isn't running": "Der Scheduler läuft nicht",
+    "The signs of life of the scheduler, the watched queues and each scheduled task: when each came last, by when the next must come, and since when it is late.": "Die Lebenszeichen des Schedulers, der beobachteten Warteschlangen und jeder geplanten Aufgabe: wann jedes zuletzt kam, bis wann das nächste kommen muss und seit wann es zu spät ist.",
+    "Where": "Wo"
+}

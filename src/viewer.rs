@@ -3,8 +3,6 @@
 use laravel::auth::Authenticatable;
 use laravel::mail::Address;
 
-use crate::text::MonitorText;
-
 /// The application's user type, as the monitor asks it: who may look at it, who gets the mail on a new error, in
 /// which language.
 ///
@@ -15,12 +13,9 @@ use crate::text::MonitorText;
 /// # mod user { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs")); }
 /// # use user::User;
 /// # use laravel::prelude::*;
-/// # impl From<&User> for Address {
-/// #     fn from(user: &User) -> Self { Self::new(&user.email) }
-/// # }
-/// # use laravel::mail::Address;
-/// # use laravel_rust_localization::{trans_choice, trans_with};
-/// # use laravel_rust_monitor::{MonitorText, MonitorViewer};
+/// use laravel::mail::Address;
+/// use laravel_rust_monitor::MonitorViewer;
+///
 /// impl MonitorViewer for User {
 ///     async fn may_monitor(&self) -> laravel::Result<bool> {
 ///         Ok(self.is_super_admin)
@@ -31,14 +26,7 @@ use crate::text::MonitorText;
 ///     }
 ///
 ///     fn mail_address(&self) -> Address {
-///         Address::from(self)
-///     }
-///
-///     fn translate(&self, text: MonitorText) -> String {
-///         match text.count() {
-///             Some(count) => trans_choice(text.key(), count, text.replacements()),
-///             None => trans_with(text.key(), text.replacements()),
-///         }
+///         Address::new(&self.email).with_locale(&self.locale)
 ///     }
 /// }
 /// # fn main() {}
@@ -52,21 +40,10 @@ pub trait MonitorViewer: Authenticatable<Id = i64> {
     /// means no mail.
     fn monitor_recipients() -> impl Future<Output = laravel::Result<Vec<Self>>> + Send;
 
-    /// Where their mail goes, such as `Address::from(self)` when the application already sends mail to its users.
+    /// Where their mail goes, and in which language: the one the address
+    /// [prefers](laravel::mail::Address::with_locale), or else the application's. When the application already sends
+    /// mail to its users, it is `Address::from(self)`.
     fn mail_address(&self) -> Address;
-
-    /// Runs `work`, building a mail for them, in their locale, as Laravel's `withLocale` does. Without translations,
-    /// as it is.
-    fn with_locale<T>(&self, work: impl Future<Output = T> + Send) -> impl Future<Output = T> + Send {
-        work
-    }
-
-    /// A text of the monitor, in their language: translate [`MonitorText::key`] with its
-    /// [`replacements`](MonitorText::replacements), and with its [`count`](MonitorText::count) where it has one.
-    /// Without translations, the English.
-    fn translate(&self, text: MonitorText) -> String {
-        text.english()
-    }
 }
 
 /// Goes on when `viewer` may look at the monitor; `404` otherwise, as if it weren't there.

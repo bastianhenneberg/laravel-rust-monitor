@@ -22,8 +22,8 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
 - **Langsame Seiten, Abfragen und Jobs**, Seiten nach Routenmuster mit p50, p95 und p99, Abfragen nach ihrer Form.
 - **Formen, keine Werte.** Routenmuster statt Pfade, Abfragen mit Platzhaltern, von einem Fehler Typ und Stelle ohne
   seine Meldung, außer du verlangst die Meldung, mit maskierten Werten.
-- **Eine Mail bei einem neuen Fehler**, höchstens fünf in der Stunde, auf Englisch oder, mit deinen Übersetzungen, in
-  der Sprache jedes Empfängers.
+- **Eine Mail bei einem neuen Fehler**, höchstens fünf in der Stunde, in der Sprache jedes Empfängers: Englisch und
+  Deutsch bringt das Paket mit, andere kommen mit deinen Übersetzungen.
 - **Geschrieben außerhalb der Anfrage.** Anfragen, Abfragen und Jobs werden im Speicher des Prozesses gezählt, und ein
   Tick schreibt sie etwa alle 10 Sekunden und beim Beenden des Prozesses in die Datenbank. Ein Prozess, der abgeschossen
   wird, etwa vom OOM-Killer, verliert, was er seit seinem letzten Tick gezählt hat.

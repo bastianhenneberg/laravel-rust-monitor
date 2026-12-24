@@ -21,8 +21,8 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 - **Slow pages, queries and jobs**, pages by route pattern with p50, p95 and p99, queries by their shape.
 - **Shapes, not values.** Route patterns instead of paths, queries with placeholders, an error's type and place
   without its message, unless you ask for the message with its values masked.
-- **A mail on a new error**, at most five an hour, in English or, with your translations, in each recipient's
-  language.
+- **A mail on a new error**, at most five an hour, in each recipient's language: English and
+  German come with the package, others with your translations.
 - **Written outside the request.** Requests, queries and jobs are counted in the process's memory, and a tick writes
   them to the database about every 10 seconds and when the process stops. A process that is killed, such as by the
   out-of-memory killer, loses what it counted since its last tick.

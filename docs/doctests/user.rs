@@ -5,6 +5,7 @@ pub struct User {
     pub id: i64,
     #[auth(username)]
     pub email: String,
+    pub locale: String,
     #[serde(skip)]
     pub password: laravel::hash::PasswordHash,
     #[serde(skip)]

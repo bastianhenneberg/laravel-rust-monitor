@@ -83,12 +83,8 @@ the model `i64`.
 # mod user { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/doctests/user.rs")); }
 # use user::User;
 # use laravel::prelude::*;
-# impl laravel_rust_localization::PrefersLocale for User {
-#     fn preferred_locale(&self) -> Option<laravel_rust_localization::Locale> { None }
-# }
 use laravel::mail::Address;
-use laravel_rust_localization::{in_locale_of, trans_choice, trans_with};
-use laravel_rust_monitor::{MonitorText, MonitorViewer};
+use laravel_rust_monitor::MonitorViewer;
 
 impl MonitorViewer for User {
     async fn may_monitor(&self) -> laravel::Result<bool> {
@@ -100,27 +96,25 @@ impl MonitorViewer for User {
     }
 
     fn mail_address(&self) -> Address {
-        Address::new(&self.email)
-    }
-
-    async fn with_locale<T>(&self, work: impl Future<Output = T> + Send) -> T {
-        in_locale_of(self, work).await
-    }
-
-    fn translate(&self, text: MonitorText) -> String {
-        match text.count() {
-            Some(count) => trans_choice(text.key(), count, text.replacements()),
-            None => trans_with(text.key(), text.replacements()),
-        }
+        Address::new(&self.email).with_locale(&self.locale)
     }
 }
 # fn main() {}
 ```
 
-`with_locale` builds a mail in the recipient's locale, and `translate` gives a text of the monitor in their language,
-here with [`laravel-rust-localization`](https://crates.io/crates/laravel-rust-localization). Without them, mails and
-tool descriptions are in English. The keys are `MonitorText::KEYS`; a test in your application that compares them with
-your translation files both ways keeps them from drifting apart.
+`with_locale` gives a mail its recipient's language; without it, mails are in the application's, `APP_LOCALE`. The
+tools' descriptions are in the language of the request, the one `lang::set_locale` chose. Every text is English and
+comes with a German translation. For another language, or your own wording, add the English text to your application's
+`lang/<locale>.json`; your file wins over the package's:
+
+```json
+{
+    "New error in :origin": "Fehler in :origin, bitte ansehen"
+}
+```
+
+[`lang/de.json`](https://github.com/bastianhenneberg/laravel-rust-monitor/blob/main/lang/de.json) lists every text there
+is to translate. The pages bring their own wording, see [Pages](#pages).
 
 # 4. Migrate
 
@@ -351,7 +345,7 @@ Each tool asks `may_monitor` before it reads its arguments and answers "not foun
 answer what the pages' JSON does; lists come under a name, such as `{ "routes": [...] }`, and the error groups a page at
 a time with `current_page`, `last_page`, `per_page` and `total`, the next page through the argument `page`. Resolving,
 reopening and forgetting a sign of life are logged by `laravel-rust-mcp-access`, reading is not. The tools' descriptions
-are `MonitorText`s, translated as the mails are.
+are in the request's language.
 
 # Health snapshot
 

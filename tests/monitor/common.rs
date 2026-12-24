@@ -12,7 +12,7 @@ use laravel::time::Timestamp;
 #[cfg(feature = "ui")]
 use laravel::view::Html;
 
-use laravel_rust_monitor::{MonitorServiceProvider, MonitorText, MonitorViewer};
+use laravel_rust_monitor::{MonitorServiceProvider, MonitorViewer};
 
 laravel::db::migrations!(fn migrations = "tests/migrations");
 
@@ -41,10 +41,6 @@ impl MonitorViewer for User {
 
     fn mail_address(&self) -> Address {
         Address::new(&self.email)
-    }
-
-    fn translate(&self, text: MonitorText) -> String {
-        text.english()
     }
 }
 
@@ -85,7 +81,8 @@ pub fn configure() -> ApplicationBuilder {
 /// The test application with the monitor registered as `provider` makes it.
 pub fn configure_with(provider: fn() -> MonitorServiceProvider<User>) -> ApplicationBuilder {
     Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        // Not the crate's own directory, whose `lang` the application would read as its own.
+        .for_testing(concat!(env!("CARGO_MANIFEST_DIR"), "/tests"))
         .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();

@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 
 use laravel::cache;
 use laravel::db::{self, FromRow, col, values};
+use laravel::lang;
 use laravel::mail::{self, Mailable, Message};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
@@ -17,7 +18,7 @@ use crate::Monitor;
 use crate::heartbeat::{self, Lapse, LapseMail};
 use crate::http;
 use crate::recorder::{Fingerprint, Occurrences};
-use crate::text::MonitorText;
+use crate::text;
 use crate::viewer::MonitorViewer;
 
 /// How many mails on single errors go out in an hour; the rest wait for the mail after the hour.
@@ -61,18 +62,105 @@ impl Due {
     }
 }
 
-/// The mail on one error group, as its recipient reads it.
+/// A mail of the monitor. The framework builds it in the language of the address it goes to.
 #[derive(Debug)]
-pub(crate) struct IssueMail {
-    subject: String,
-    body: String,
+pub(crate) enum IssueMail {
+    /// An error came up for the first time, or came back after it was resolved.
+    Issue {
+        exception_type: String,
+        code_location: Option<String>,
+        origin: String,
+        is_back: bool,
+        link: Option<String>,
+    },
+    /// A sign of life didn't come. One that flaps gets no further mail until `paused_until`.
+    Lapse {
+        lapse: Lapse,
+        origin: String,
+        paused_until: Option<Timestamp>,
+        link: Option<String>,
+    },
+    /// Errors that went over the hour's mails.
+    MoreIssues { count: u64, link: Option<String> },
+}
+
+impl IssueMail {
+    fn issue<U: MonitorViewer>(issue: &Due) -> Self {
+        IssueMail::Issue {
+            exception_type: issue.exception_type.clone(),
+            code_location: issue.code_location.clone(),
+            origin: issue.origin(),
+            is_back: issue.returned_at.is_some(),
+            link: route!(http::issue::<U>, issue.id).ok(),
+        }
+    }
+
+    fn lapse<U: MonitorViewer>(issue: &Due, lapse: Lapse, paused_until: Option<Timestamp>) -> Self {
+        IssueMail::Lapse {
+            lapse,
+            origin: issue.origin(),
+            paused_until,
+            link: route!(http::issue::<U>, issue.id).ok(),
+        }
+    }
+
+    fn subject(&self) -> String {
+        match self {
+            IssueMail::Issue {
+                origin, is_back: true, ..
+            } => lang::get!(text::ISSUE_BACK, origin = origin),
+            IssueMail::Issue { origin, .. } => lang::get!(text::NEW_ISSUE, origin = origin),
+            IssueMail::Lapse { lapse, origin, .. } => match lapse {
+                Lapse::SchedulerStopped => lang::get!(text::SCHEDULER_STOPPED),
+                Lapse::QueueStalled => lang::get!(text::QUEUE_STALLED, origin = origin),
+                Lapse::TaskMissed => lang::get!(text::TASK_MISSED, origin = origin),
+            },
+            IssueMail::MoreIssues { count, .. } => lang::choice!(*count, text::ONE_MORE_ISSUE, text::MORE_ISSUES),
+        }
+    }
+
+    fn body(&self) -> String {
+        let mut body = String::new();
+        let link = match self {
+            IssueMail::Issue {
+                exception_type,
+                code_location,
+                origin,
+                link,
+                ..
+            } => {
+                let _ = writeln!(body, "{}: {exception_type}", lang::get!(text::ERROR));
+                let _ = writeln!(body, "{}: {origin}", lang::get!(text::PLACE));
+                if let Some(location) = code_location {
+                    let _ = writeln!(body, "{}: {location}", lang::get!(text::CODE));
+                }
+                link
+            }
+            IssueMail::Lapse { paused_until, link, .. } => {
+                let _ = writeln!(body, "{}", self.subject());
+                if let Some(until) = paused_until {
+                    let until = until.strftime("%Y-%m-%d %H:%M UTC");
+                    let _ = writeln!(body, "\n{}", lang::get!(text::FLAPPING, until = until));
+                }
+                link
+            }
+            IssueMail::MoreIssues { link, .. } => {
+                let _ = writeln!(body, "{}", lang::get!(text::EXPLAINED));
+                link
+            }
+        };
+        if let Some(link) = link {
+            let _ = writeln!(body, "\n{}: {link}", lang::get!(text::OPEN));
+        }
+        body
+    }
 }
 
 impl Mailable for IssueMail {
     fn build(&self) -> laravel::Result<Message> {
         Ok(Message::new()
-            .subject(&self.subject)
-            .text(&self.body)
+            .subject(self.subject())
+            .text(self.body())
             // RFC 3834: sent by a machine, so that no out-of-office reply answers it.
             .header("Auto-Submitted", "auto-generated"))
     }
@@ -139,8 +227,9 @@ async fn announce_groups<U: MonitorViewer>(
             continue;
         }
         for recipient in &recipients {
-            let mail = recipient.with_locale(async { issue_mail(recipient, &issue) }).await;
-            mail::to(recipient.mail_address()).queue(mail).await?;
+            mail::to(recipient.mail_address())
+                .queue(IssueMail::issue::<U>(&issue))
+                .await?;
         }
     }
     Ok(())
@@ -157,9 +246,7 @@ async fn mail_lapse<U: MonitorViewer>(recipients: &[U], issue: &Due, lapse: Laps
     };
     for recipient in recipients {
         let address = recipient.mail_address();
-        let mail = recipient
-            .with_locale(async { lapse_mail(recipient, issue, lapse, paused_until) })
-            .await;
+        let mail = IssueMail::lapse::<U>(issue, lapse, paused_until);
         match mail::to(address.clone()).send(mail).await {
             Ok(_) => {
                 db::table("monitor_lapse_mails")
@@ -262,9 +349,7 @@ async fn retry_lapse_mails<U: MonitorViewer>() -> laravel::Result<()> {
             reached(unreached.id).await?;
             continue;
         };
-        let mail = recipient
-            .with_locale(async { lapse_mail(recipient, &issue, lapse, None) })
-            .await;
+        let mail = IssueMail::lapse::<U>(&issue, lapse, None);
         match mail::to(recipient.mail_address()).send(mail).await {
             Ok(_) => reached(unreached.id).await?,
             Err(error) if next_wait.is_none() => {
@@ -298,53 +383,6 @@ pub(crate) async fn claim(issue: i64) -> laravel::Result<bool> {
         .update(values! { notified_at: laravel::now().timestamp() })
         .await?;
     Ok(marked == 1)
-}
-
-fn issue_mail<U: MonitorViewer>(recipient: &U, issue: &Due) -> IssueMail {
-    let origin = issue.origin();
-    let subject = recipient.translate(if issue.returned_at.is_some() {
-        MonitorText::IssueBack { origin: origin.clone() }
-    } else {
-        MonitorText::NewIssue { origin: origin.clone() }
-    });
-    let mut body = format!(
-        "{}: {}\n{}: {origin}\n",
-        recipient.translate(MonitorText::Error),
-        issue.exception_type,
-        recipient.translate(MonitorText::Place),
-    );
-    if let Some(location) = &issue.code_location {
-        let _ = writeln!(body, "{}: {location}", recipient.translate(MonitorText::Code));
-    }
-    if let Ok(link) = route!(http::issue::<U>, issue.id) {
-        let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
-    }
-    IssueMail { subject, body }
-}
-
-/// The mail on a sign of life that didn't come: what is late, until when its outages go without a mail as it flaps,
-/// and where to see it.
-fn lapse_mail<U: MonitorViewer>(
-    recipient: &U,
-    issue: &Due,
-    lapse: Lapse,
-    paused_until: Option<Timestamp>,
-) -> IssueMail {
-    let origin = issue.origin();
-    let subject = recipient.translate(match lapse {
-        Lapse::SchedulerStopped => MonitorText::SchedulerStopped,
-        Lapse::QueueStalled => MonitorText::QueueStalled { origin },
-        Lapse::TaskMissed => MonitorText::TaskMissed { origin },
-    });
-    let mut body = format!("{subject}\n");
-    if let Some(until) = paused_until {
-        let until = until.strftime("%Y-%m-%d %H:%M UTC").to_string();
-        let _ = writeln!(body, "\n{}", recipient.translate(MonitorText::Flapping { until }));
-    }
-    if let Ok(link) = route!(http::issue::<U>, issue.id) {
-        let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
-    }
-    IssueMail { subject, body }
 }
 
 /// Counts a group that went over the hour's mails, under the hour, for the mail after it. The count lives in the cache,
@@ -381,18 +419,10 @@ async fn send_digest<U: MonitorViewer>(monitor: &Monitor) -> laravel::Result<()>
 
 async fn mail_digest<U: MonitorViewer>(recipients: &[U], count: u64) -> laravel::Result<()> {
     for recipient in recipients {
-        let mail = recipient
-            .with_locale(async {
-                let mut body = format!("{}\n", recipient.translate(MonitorText::Explained));
-                if let Ok(link) = route!(http::issues::<U>) {
-                    let _ = write!(body, "\n{}: {link}\n", recipient.translate(MonitorText::Open));
-                }
-                IssueMail {
-                    subject: recipient.translate(MonitorText::MoreIssues { count }),
-                    body,
-                }
-            })
-            .await;
+        let mail = IssueMail::MoreIssues {
+            count,
+            link: route!(http::issues::<U>).ok(),
+        };
         mail::to(recipient.mail_address()).queue(mail).await?;
     }
     Ok(())
