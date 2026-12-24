@@ -3,6 +3,52 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.13.0 – 2026-12-24
+
+An outage is reported although the database's reply was lost, and the monitor's texts are translated by the framework,
+with their German in the package.
+
+### Upgrading
+
+- Raise this dependency to `0.13`, with `mcp` together with `laravel-rust-mcp-access` 0.13 and
+  `laravel-rust-api-tokens` 0.9. An application that collects the menu entries of several of this author's packages
+  in one list raises them in the same step: `MenuItem` is one type only where they use the same `laravel-rust-support`,
+  here 0.2.
+- Remove `translate` and `with_locale` from your `MonitorViewer`, and `describe` from your `MonitorHolder`, together
+  with the use of `MonitorText`: all four are gone. Give the address its language instead, and the framework builds the
+  mail in it: `Address::new(&self.email).with_locale(&self.locale)`. Without one a mail is in `APP_LOCALE`.
+- German comes with the package, so the translations under `monitor.mail.*` and `monitor.mcp.*` in your application can
+  go. For another language or your own wording, put the English text in your `lang/<locale>.json`, as listed in the
+  package's `lang/de.json`. The MCP tools are described in the language `lang::set_locale` chose for the request.
+- An application with a route of its own at `/up` names it with `ignore_route("/up")`, or its requests are counted.
+  The framework's `routing.health("/up")` needs nothing: it answers before the monitor sees the request.
+- With `ui`, run `laravel monitor:ui` and `laravel wayfinder:generate`, as after every update. There is no new
+  migration.
+
+### Fixed
+
+- A task, a queue or a scheduler that didn't give a sign of life in time is reported and mailed although the
+  connection to the database dropped meanwhile. laravel-rust 0.5 runs a statement once more on a new connection, which
+  then found the outage marked by its own first run and took it for another process's: it stayed marked as missed,
+  with no report and no mail. The same kept the mail on a new error and the job that checks a queue from being sent.
+  Each claim now runs in a transaction, where the framework runs nothing again, and an outage is marked and reported in
+  one.
+- A process that stops, or loses the reply to its commit, before it mailed everyone about an outage leaves the
+  remaining recipients to the later tries.
+- The pages take the wording an application gives them from laravel-rust-localization 0.9 too, which shares every text
+  by its whole key. They looked for the groups of earlier versions only, and showed their own.
+
+### Changed
+
+- `MenuItem` is from `laravel-rust-support` 0.2, as in this author's other packages from now on.
+- `/up` is no longer left out of the timings by default.
+- The health check groups the clients that send a wrong key with the framework's `Request::ip_network`; an IPv6 client
+  still counts by its `/64`.
+
+### Removed
+
+- `MonitorText`, `MonitorViewer::translate`, `MonitorViewer::with_locale` and `MonitorHolder::describe`.
+
 ## 0.12.0 – 2026-12-23
 
 The package runs on `laravel-rust` 0.5, with `laravel-rust-wayfinder` 0.5 and `laravel-rust-mcp-access` 0.12 for the
