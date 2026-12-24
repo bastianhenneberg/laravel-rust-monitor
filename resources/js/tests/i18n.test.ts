@@ -35,6 +35,12 @@ describe('the translation', () => {
         }
     });
 
+    it("takes the application's wording, shared by whole keys or by groups", () => {
+        for (const translations of [{ 'monitor.overview.late': 'Ours' }, { monitor: { overview: { late: 'Ours' } } }]) {
+            expect(translationIn('en', translations).t('monitor.overview.late')).toBe('Ours');
+        }
+    });
+
     it('replaces each placeholder by its whole name', () => {
         const { t } = translationIn('en', { monitor: { overview: { late: ':count late, :counter so far' } } });
 
