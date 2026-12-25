@@ -63,7 +63,7 @@ pub trait MonitorHolder: McpHolder {
     /// The application's user, who the monitor asks whether they may look.
     type Viewer: MonitorViewer;
 
-    /// The person behind the token; none for a holder who is no person, such as a service account, whom the tools
+    /// The person behind the call; none for a holder who is no person, such as a service account, whom the tools
     /// answer "not found", since resolving a group names who did it.
     fn monitor_viewer(&self) -> Option<&Self::Viewer>;
 }

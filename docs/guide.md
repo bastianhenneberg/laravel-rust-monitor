@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel monitor:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with a `Monitor` prefix (`MonitorIssue`, `MonitorOverview`, …), for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.11. |
+| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.14. |
 
 # 1. Install
 
@@ -294,8 +294,10 @@ With `mcp`, `laravel_rust_monitor::mcp::tools(area)` gives the monitor's tools f
 `monitor_slow_queries`, `monitor_jobs`, `monitor_heartbeats` and `monitor_heartbeat_forget`. Put them in an area only
 the people who may look at the monitor reach, so that nobody else sees them listed.
 
-Your token holder names the person behind a token through `MonitorHolder`. A holder who is no person, such as a service
-account, finds nothing, because resolving a group records who did it:
+Your token holder names the person behind a call through `MonitorHolder`. A holder who is no person, such as a service
+account, finds nothing, because resolving a group records who did it. An agent that calls through an entrance of your
+own finds what the person it acts as may see, and what it resolves is recorded as theirs; the log of
+laravel-rust-mcp-access names the agent. Leave these tools out of an entrance whose agents shouldn't look:
 
 ```rust,no_run
 # #[cfg(feature = "mcp")]
