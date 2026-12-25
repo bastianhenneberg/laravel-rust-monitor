@@ -3,6 +3,22 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.14.0 – 2026-12-25
+
+The monitor's tools run on laravel-rust-mcp-access 0.14.
+
+### Upgrading
+
+- Raise this dependency to `0.14`, with `mcp` together with `laravel-rust-mcp-access` 0.14. Without `mcp` nothing
+  changes.
+- With `ui`, run `laravel monitor:ui`, as after every update. There is no new migration.
+
+### Changed
+
+- **Breaking:** with `mcp`, `MonitorHolder` and `mcp::tools` build on `laravel-rust-mcp-access` 0.14. An agent that
+  calls the tools through an entrance of the application finds what the person it acts as may see, and what it resolves
+  is recorded as theirs.
+
 ## 0.13.0 – 2026-12-24
 
 An outage is reported although the database's reply was lost, and the monitor's texts are translated by the framework,
