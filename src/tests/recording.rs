@@ -350,23 +350,25 @@ async fn occurrences() -> Vec<i64> {
 
 #[laravel::test(app = create)]
 async fn a_failed_write_counts_nothing_twice(app: Application) {
-    // MySQL commits the test's own transaction on a schema change; PostgreSQL and SQLite show it.
-    if db::transaction(async |tx| Ok(tx.driver())).await.unwrap() == db::Driver::MySql {
-        return;
-    }
     crate::activate().await.unwrap();
     app.get("/fail").await.assert_server_error();
     app.get("/users/1").await.assert_ok();
 
-    db::query!("alter table monitor_timings rename to monitor_timings_away")
+    // Hides the real table without a schema change, on which MySQL and MariaDB commit the test's own transaction.
+    db::query!("create temporary table monitor_timings (id integer)")
         .statement()
         .await
         .unwrap();
     assert!(app.tick("monitor").await.is_err());
-    db::query!("alter table monitor_timings_away rename to monitor_timings")
-        .statement()
-        .await
-        .unwrap();
+    let driver = db::transaction(async |tx| Ok(tx.driver())).await.unwrap();
+    if matches!(driver, db::Driver::MySql | db::Driver::MariaDb) {
+        db::query!("drop temporary table monitor_timings")
+            .statement()
+            .await
+            .unwrap();
+    } else {
+        db::query!("drop table monitor_timings").statement().await.unwrap();
+    }
     app.tick("monitor").await.unwrap();
 
     assert_eq!(occurrences().await, [1]);

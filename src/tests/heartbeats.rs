@@ -526,14 +526,14 @@ async fn a_missed_sign_of_life_is_mailed_at_once_past_the_hours_limit_on_errors(
 
 #[laravel::test(app = create_watching)]
 async fn a_failing_check_keeps_the_errors_written(app: Application) {
-    // MySQL commits the test's own transaction on a schema change; PostgreSQL and SQLite show it.
-    if db::transaction(async |tx| Ok(tx.driver())).await.unwrap() == db::Driver::MySql {
-        return;
-    }
     let _mails = mail::fake();
     crate::activate().await.unwrap();
-    // As before `laravel migrate` created the table, with the package already updated.
-    db::query!("drop table monitor_heartbeats").statement().await.unwrap();
+    // Hides the real table without a schema change, on which MySQL and MariaDB commit the test's own transaction: the
+    // look at the heartbeats fails, as before `laravel migrate` with the package already updated.
+    db::query!("create temporary table monitor_heartbeats (id integer)")
+        .statement()
+        .await
+        .unwrap();
     app.get("/broken-1").await.assert_server_error();
 
     app.tick("monitor").await.unwrap();
