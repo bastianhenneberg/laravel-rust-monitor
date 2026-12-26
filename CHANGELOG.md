@@ -3,6 +3,15 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.15.1 – 2026-12-26
+
+### Fixed
+
+- With `mcp`, the monitor's tools refuse a field they don't take under its own name instead of passing over it, so a
+  misspelled filter no longer answers as if it had been applied. What resolving, reopening or forgetting did is rolled
+  back. It needs laravel-rust-mcp-access 0.15.2, which the dependency now names, and each tool's schema says
+  `additionalProperties: false`.
+
 ## 0.15.0 – 2026-12-26
 
 With `mcp`, the monitor's tools run on laravel-rust-mcp-access 0.15, whose areas have a label made with `text!("…")`.
