@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-monitor"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "cronexpr",
  "laravel-rust",
