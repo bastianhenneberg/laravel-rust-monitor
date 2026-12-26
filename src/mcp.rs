@@ -250,7 +250,11 @@ impl<H: MonitorHolder> Tool<H> for MonitorTool<H> {
 
     fn input_schema(&self) -> Map<String, Value> {
         match self.action.schema() {
-            Value::Object(schema) => schema,
+            // It names every field the tool takes, and the server refuses a call with any other.
+            Value::Object(mut schema) => {
+                schema.insert("additionalProperties".to_owned(), Value::Bool(false));
+                schema
+            }
             _ => Map::new(),
         }
     }

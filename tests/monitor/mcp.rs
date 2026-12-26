@@ -5,7 +5,7 @@ use laravel::event;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
-use laravel_rust_mcp_access::{McpAction, Outcome};
+use laravel_rust_mcp_access::{ARGUMENT_UNKNOWN, McpAction, Outcome};
 use laravel_rust_monitor::events::HeartbeatForgotten;
 use laravel_rust_monitor::heartbeat::HeartbeatKind;
 use serde_json::Value;
@@ -82,6 +82,8 @@ async fn someone_who_may_not_look_finds_nothing_before_their_arguments_are_read(
             ("monitor_slow_queries", json!({ "period": "year" })),
             ("monitor_jobs", json!({ "direction": "up" })),
             ("monitor_heartbeat_forget", json!({ "id": "x" })),
+            ("monitor_heartbeats", json!({ "surplus": true })),
+            ("monitor_heartbeat_forget", json!({ "id": sign, "surplus": true })),
         ] {
             let refused = call(&app, &token, tool, arguments).await;
             assert_eq!(refused["content"][0]["text"], json!(NOT_FOUND), "{tool}");
@@ -122,6 +124,51 @@ async fn invalid_arguments_are_named_by_their_field(app: Application) -> laravel
         let missing = call(&app, &token, tool, json!({ "id": 999 })).await;
         assert_eq!(missing["content"][0]["text"], json!(NOT_FOUND), "{tool}");
     }
+
+    Ok(())
+}
+
+#[laravel::test(app = create_mcp)]
+async fn a_field_no_tool_takes_is_refused_by_name_and_changes_nothing(app: Application) -> laravel::Result<()> {
+    let group = issue("/orders", 1).await?;
+    let sign = heartbeat("task", "reports:send", -3).await?;
+    let ada = User::admin().await?;
+    let token = token(&ada).await?;
+
+    for (tool, mut arguments) in every_tool(group, sign) {
+        arguments["surplus"] = json!(true);
+        let refused = call(&app, &token, tool, arguments).await;
+        assert_eq!(refused["isError"], json!(true), "{tool}");
+        assert_eq!(
+            refused["structuredContent"]["errors"],
+            json!({ "surplus": [ARGUMENT_UNKNOWN] }),
+            "{tool}: {refused}"
+        );
+    }
+
+    let listed = rpc(&app, &token, "tools/list", json!({})).await.json();
+    let tools = listed["result"]["tools"].as_array().cloned().unwrap_or_default();
+    assert_eq!(tools.len(), every_tool(group, sign).len());
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool["inputSchema"]["additionalProperties"] == json!(false)),
+        "{listed}"
+    );
+    assert_eq!(resolution(group).await?, None);
+    app.assert_database_count("monitor_heartbeats", 1).await;
+    let logged = McpAction::query().get().await?;
+    assert!(logged.iter().all(|action| action.outcome == Outcome::Invalid));
+
+    // Without the field, each tool does its work.
+    let resolved = call(&app, &token, "monitor_issue_resolve", json!({ "id": group })).await;
+    assert_eq!(resolved["isError"], json!(false), "{resolved}");
+    assert!(resolution(group).await?.is_some());
+    for (tool, arguments) in every_tool(group, sign) {
+        let done = call(&app, &token, tool, arguments).await;
+        assert_eq!(done["isError"], json!(false), "{tool}: {done}");
+    }
+    app.assert_database_count("monitor_heartbeats", 0).await;
 
     Ok(())
 }
@@ -303,6 +350,12 @@ async fn the_tools_are_described_in_the_language_of_the_application(app: Applica
     assert_eq!(
         listed["result"]["tools"][4]["description"],
         json!("Öffnet eine erledigte Fehlergruppe wieder.")
+    );
+
+    let unknown = call(&app, &token, "monitor_heartbeats", json!({ "surplus": true })).await;
+    assert_eq!(
+        unknown["structuredContent"]["errors"]["surplus"][0],
+        json!("Dieses Feld kennt das Werkzeug nicht.")
     );
 
     Ok(())
