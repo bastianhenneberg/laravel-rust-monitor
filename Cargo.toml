@@ -45,7 +45,7 @@ serde = { version = "1", features = ["derive"] }
 # which names hold a secret, the same list as the audit log, the MCP log and the developer tools; the SHA-256 an error
 # group's fingerprint is, which must stay the same across processes, restarts and Rust versions, as std's hashers
 # don't promise; the menu item; and `laravel monitor:ui` with `assert_ui_current`.
-laravel-rust-support = "0.2.0"
+laravel-rust-support = "0.2.1"
 # cronexpr (Apache-2.0), the crate and version the framework's scheduler finds a task's next run with, so it adds no
 # code to an application: the monitor reads when a scheduled task is due next from the cron expression the scheduler
 # reports with each run.
@@ -64,7 +64,7 @@ ts-rs = { version = "12", optional = true }
 laravel-rust-wayfinder = { version = "0.5.0", optional = true }
 # The sibling package for MCP (MIT): tokens, areas, the log and the protocol, which the monitor's tools plug into
 # rather than speaking MCP themselves. Only with the `mcp` feature.
-laravel-rust-mcp-access = { version = "0.14.0", optional = true }
+laravel-rust-mcp-access = { version = "0.15.0", optional = true }
 # serde_json (MIT/Apache-2.0) comes with the framework and laravel-rust-mcp-access: a tool's schema and answer are JSON
 # values. Only with the `mcp` feature.
 serde_json = { version = "1", optional = true }
@@ -89,7 +89,7 @@ serde_json = "1"
 # Reads what the monitor logs where it mustn't fail. MIT, the framework's own logging, so no new crate.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 # The tokens the MCP tests sign in with, as an application issues them.
-laravel-rust-api-tokens = "0.9.0"
+laravel-rust-api-tokens = "0.10.0"
 laravel-rust = { version = "0.5.0", default-features = false, features = [
     "database",
     "database-postgres",

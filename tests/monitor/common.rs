@@ -222,7 +222,7 @@ pub mod mcp {
     use laravel::foundation::ApplicationBuilder;
     use laravel::testing::TestResponse;
     use laravel::testing::prelude::*;
-    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER};
+    use laravel_rust_api_tokens::{Abilities, Ability, ApiTokensServiceProvider, HasApiTokens, USER, text};
     use laravel_rust_mcp_access::{
         Access, McpAccessServiceProvider, McpArea, McpHolder, NewToken, Notice, Reach, issue,
     };
@@ -238,7 +238,7 @@ pub mod mcp {
         const ALL: &'static [Self] = &[Monitor];
 
         fn ability(self) -> Ability {
-            const MONITOR: Ability = Ability::new("monitor", "Monitor").preselected();
+            const MONITOR: Ability = Ability::new("monitor", text!("Monitor")).preselected();
             MONITOR
         }
     }

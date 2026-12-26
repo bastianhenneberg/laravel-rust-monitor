@@ -13,7 +13,7 @@
 | --- | --- | --- |
 | `ui` | no | The pages, rendered with Inertia, their props typed in Rust for `wayfinder:generate`, and `laravel monitor:ui`. Without it the same routes answer JSON. |
 | `typescript` | no | `ts_rs::TS` for the types the pages show, with a `Monitor` prefix (`MonitorIssue`, `MonitorOverview`, …), for an application that writes its own pages against the JSON. `ui` brings it along. |
-| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.14. |
+| `mcp` | no | The monitor's tools for MCP clients, on [`laravel-rust-mcp-access`](https://crates.io/crates/laravel-rust-mcp-access) 0.15. |
 
 # 1. Install
 
@@ -308,7 +308,7 @@ laravel-rust-mcp-access names the agent. Leave these tools out of an entrance wh
 # impl laravel_rust_mcp_access::McpArea for Area {
 #     const ALL: &'static [Self] = &[Area::Admin];
 #     fn ability(self) -> laravel_rust_api_tokens::Ability {
-#         laravel_rust_api_tokens::Ability::new("admin", "Administration")
+#         laravel_rust_api_tokens::Ability::new("admin", laravel_rust_api_tokens::text!("Administration"))
 #     }
 # }
 # impl laravel_rust_api_tokens::HasApiTokens for User {

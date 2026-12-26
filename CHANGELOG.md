@@ -3,6 +3,21 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.15.0 – 2026-12-26
+
+With `mcp`, the monitor's tools run on laravel-rust-mcp-access 0.15, whose areas have a label made with `text!("…")`.
+
+### Upgrading
+
+- Raise this dependency to `0.15`, with `mcp` together with `laravel-rust-mcp-access` 0.15 and
+  `laravel-rust-api-tokens` 0.10 (see their CHANGELOGs), and wrap the label of the monitor area's ability in `text!`:
+  `Ability::new("monitor", text!("Monitor"))`. Without `mcp` nothing changes.
+- With `ui`, run `laravel monitor:ui`, as after every update. There is no new migration.
+
+### Changed
+
+- **Breaking:** with `mcp`, `MonitorHolder` and `mcp::tools` build on `laravel-rust-mcp-access` 0.15.
+
 ## 0.14.0 – 2026-12-25
 
 The monitor's tools run on laravel-rust-mcp-access 0.14.
