@@ -1,4 +1,4 @@
-//! An outage is reported and mailed although the database's reply was lost. laravel-rust 0.5 runs a statement once more
+//! An outage is reported and mailed although the database's reply was lost. laravel-rust 0.7 runs a statement once more
 //! on a new connection when the old one drops: an update that claims something for one process then finds the row
 //! claimed, by its own first run, and the claim would seem another process's.
 //!
