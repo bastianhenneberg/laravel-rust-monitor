@@ -3,6 +3,26 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.16.0 – 2026-12-27
+
+The package runs on laravel-rust 0.7, with `mcp` on laravel-rust-mcp-access 0.16.
+
+### Upgrading
+
+- Upgrade the application to laravel-rust 0.7 first, as its `docs/upgrade.md` describes for 0.6 and 0.7, and raise this
+  dependency to `0.16` in the same step, with `mcp` together with `laravel-rust-mcp-access` 0.16 and
+  `laravel-rust-api-tokens` 0.11. An application that collects the menu entries of several of this author's packages in
+  one list raises them in the same step: `MenuItem` is one type only where they use the same `laravel-rust-support`,
+  here 0.3.
+- With `ui`, raise `laravel-rust-wayfinder` to `0.6`, run `laravel monitor:ui`, then `laravel wayfinder:generate`.
+- There is no migration, and the new plurals and singulars of laravel-rust 0.6 change no table and no route parameter
+  of the package.
+
+### Changed
+
+- **Breaking:** the package needs `laravel-rust` 0.7, with `ui` `laravel-rust-wayfinder` 0.6 and with `mcp`
+  `laravel-rust-mcp-access` 0.16, and its `MenuItem` is that of `laravel-rust-support` 0.3.
+
 ## 0.15.1 – 2026-12-26
 
 ### Fixed
