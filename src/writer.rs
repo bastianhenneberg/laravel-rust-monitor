@@ -101,8 +101,9 @@ pub(crate) async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, O
                 message: db::excluded("message"),
                 method: db::excluded("method"),
                 origin: db::excluded("origin"),
-                // A resolved group that comes back is open again, and to be announced again as back. MySQL assigns
-                // from left to right with the new values, so these read `resolved_at` before it is cleared.
+                // A resolved group that comes back is open again, and to be announced again as back. These two read
+                // `resolved_at` as it was, also on MySQL, which assigns from left to right: the framework writes plain
+                // values such as its null last.
                 returned_at: db::raw!(
                     "case when monitor_issues.resolved_at is null \
                      then monitor_issues.returned_at else {now} end"
@@ -111,8 +112,8 @@ pub(crate) async fn write_issues(driver: Driver, issues: &HashMap<Fingerprint, O
                     "case when monitor_issues.resolved_at is null \
                      then monitor_issues.notified_at end"
                 ),
-                resolved_at: db::raw!("null"),
-                resolved_by: db::raw!("null"),
+                resolved_at: None::<Timestamp>,
+                resolved_by: None::<i64>,
             },
         )
         .await?;
