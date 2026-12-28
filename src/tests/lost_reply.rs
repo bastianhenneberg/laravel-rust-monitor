@@ -11,7 +11,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use laravel::db::{AssertSqlSafe, Driver, values};
+use laravel::db::{AssertSqlSafe, values};
 
 use super::heartbeats::{heartbeat, lapses};
 use super::*;

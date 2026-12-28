@@ -280,6 +280,45 @@ async fn slow_queries_are_written_with_their_shape(app: Application) {
     assert!(sqls.iter().all(|sql| !sql.contains("secret")));
 }
 
+/// Each query runs on the database it is written for, which answers with the text it holds: so the test also says that
+/// the database reads the query as the masking does.
+#[laravel::test(app = create)]
+async fn text_written_into_a_slow_query_is_never_kept(app: Application) {
+    crate::activate().await.unwrap();
+    let connection = db::default_connection().unwrap();
+    let queries: &[(&'static str, &str)] = match connection.driver() {
+        Driver::Postgres => &[
+            (r"select E'it\'s secret' as probe", "select E? as probe"),
+            ("select $$it's secret$$ as probe", "select ? as probe"),
+            ("select $tag$a $$ secret$tag$ as probe", "select ? as probe"),
+            (r"select 'c:\' || 'secret' as probe", "select ? || ? as probe"),
+            ("select /* a /* b */ don't */ 'secret' as probe", "select ? as probe"),
+        ],
+        Driver::MySql | Driver::MariaDb => &[
+            (r"select 'it\'s secret' as probe", "select ? as probe"),
+            (r#"select "it's secret" as probe"#, "select ? as probe"),
+            ("select # don't\n'secret' as probe", "select ? as probe"),
+        ],
+        Driver::Sqlite => &[
+            ("select 'it''s secret' as probe", "select ? as probe"),
+            ("select /* don't */ 'secret' as probe", "select ? as probe"),
+            (r"select 'c:\' || 'secret' as probe", "select ? || ? as probe"),
+        ],
+    };
+
+    for (query, _) in queries {
+        let text = connection.query(*query).scalar::<String>().await.unwrap().unwrap();
+        assert!(text.contains("secret"), "{query} -> {text}");
+    }
+    app.tick("monitor").await.unwrap();
+
+    let kept: Vec<String> = db::table("monitor_queries").pluck("sql").await.unwrap();
+    for (query, shape) in queries {
+        assert!(kept.iter().any(|sql| sql == shape), "{query} -> {kept:?}");
+    }
+    assert!(kept.iter().all(|sql| !sql.contains("secret")), "{kept:?}");
+}
+
 #[laravel::test(app = create)]
 async fn a_tick_costs_a_handful_of_queries_whatever_it_writes(app: Application) {
     // The signs of life are checked once a minute: the first tick does it, and the counted one stays in its minute.

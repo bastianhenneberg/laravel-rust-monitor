@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::panic::Location;
 
+use laravel::db::Driver;
 use laravel_rust_support::is_secret_name;
 
 /// How many characters of a message are kept.
@@ -54,40 +55,164 @@ enum Next {
     Separator,
 }
 
-/// A query with its literals replaced by `?`, placeholders written as `?`, lists of placeholders as `(?…)`,
-/// whitespace collapsed, at most [`SQL_LENGTH`] characters.
-pub(crate) fn sql(text: &str) -> String {
+/// A query with its literals replaced by `?`, placeholders written as `?`, lists of placeholders as `(?…)`, comments
+/// gone and whitespace collapsed, at most [`SQL_LENGTH`] characters. A literal or comment that never closes reaches to
+/// the end.
+///
+/// `driver` says what a literal is. The framework masks the same for its spans (`db.query.text`), in a function private
+/// to it.
+pub(crate) fn sql(text: &str, driver: Driver) -> String {
     let mut normalized = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut previous = ' ';
-    while let Some(char) = chars.next() {
-        match char {
-            '\'' => {
-                while let Some(inner) = chars.next() {
-                    if inner == '\'' && chars.next_if_eq(&'\'').is_none() {
-                        break;
-                    }
-                }
-                normalized.push('?');
-            }
-            '$' if chars.peek().is_some_and(char::is_ascii_digit) => {
-                while chars.next_if(char::is_ascii_digit).is_some() {}
-                normalized.push('?');
-            }
-            digit if digit.is_ascii_digit() && !is_word(previous) => {
-                while chars.next_if(|next| next.is_ascii_digit() || *next == '.').is_some() {}
-                normalized.push('?');
-            }
-            space if space.is_whitespace() => {
-                if !normalized.ends_with(' ') && !normalized.is_empty() {
-                    normalized.push(' ');
-                }
-            }
-            other => normalized.push(other),
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        let (part, length) = sql_part(first, rest, &normalized, driver);
+        match part {
+            SqlPart::Value => normalized.push('?'),
+            SqlPart::Space if normalized.is_empty() || normalized.ends_with(' ') => {}
+            SqlPart::Space => normalized.push(' '),
+            SqlPart::Shape => normalized.push_str(&rest[..length]),
         }
-        previous = normalized.chars().last().unwrap_or(' ');
+        rest = &rest[length..];
     }
     truncated(&collapsed_lists(normalized.trim_end()), SQL_LENGTH)
+}
+
+/// What a part of a query is to its shape.
+enum SqlPart {
+    /// A literal or a placeholder.
+    Value,
+    /// Whitespace or a comment.
+    Space,
+    /// A name, a keyword or an operator, kept as it is.
+    Shape,
+}
+
+/// The part `rest` starts with, at its character `first`, and its length; `before` is the normalized query up to it.
+fn sql_part(first: char, rest: &str, before: &str, driver: Driver) -> (SqlPart, usize) {
+    let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
+    let after_word = before.ends_with(is_word);
+    match first {
+        '\'' => {
+            let escapes = mysql || driver == Driver::Postgres && ends_with_escape_prefix(before);
+            (SqlPart::Value, quoted_length(rest, b'\'', escapes))
+        }
+        // Text in MySQL, a name everywhere else.
+        '"' if mysql => (SqlPart::Value, quoted_length(rest, b'"', true)),
+        '"' => (SqlPart::Shape, quoted_length(rest, b'"', false)),
+        '`' if driver != Driver::Postgres => (SqlPart::Shape, quoted_length(rest, b'`', false)),
+        '$' if rest[1..].starts_with(|next: char| next.is_ascii_digit()) => {
+            (SqlPart::Value, 1 + leading(&rest[1..], |char| char.is_ascii_digit()))
+        }
+        // Inside a PostgreSQL name a `$` is a character like any other.
+        '$' if driver == Driver::Postgres
+            && !after_word
+            && !before.ends_with('$')
+            && let Some(length) = dollar_quoted_length(rest) =>
+        {
+            (SqlPart::Value, length)
+        }
+        digit if digit.is_ascii_digit() && !after_word => (SqlPart::Value, number_length(rest)),
+        space if space.is_whitespace() => (SqlPart::Space, space.len_utf8()),
+        _ => match comment_length(rest, driver) {
+            Some(length) => (SqlPart::Space, length),
+            None => (SqlPart::Shape, first.len_utf8()),
+        },
+    }
+}
+
+/// Whether the string after `before` is one of PostgreSQL's `E'…'`, in which a backslash escapes.
+fn ends_with_escape_prefix(before: &str) -> bool {
+    before
+        .strip_suffix(['e', 'E'])
+        .is_some_and(|before| !before.ends_with(|char| is_word(char) || char == '$'))
+}
+
+/// The length of what `quote` opens at the start of `text`, with its closing quote. A doubled quote goes on, and so
+/// does one after a backslash where a backslash `escapes`.
+fn quoted_length(text: &str, quote: u8, escapes: bool) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = 1;
+    while let Some(&byte) = bytes.get(at) {
+        let next = bytes.get(at + 1);
+        if escapes && byte == b'\\' || byte == quote && next == Some(&quote) {
+            at += 2;
+        } else if byte == quote {
+            return at + 1;
+        } else {
+            at += 1;
+        }
+    }
+    text.len()
+}
+
+/// The length of the PostgreSQL string `$$…$$` or `$tag$…$tag$` at the start of `text`, if one starts there.
+fn dollar_quoted_length(text: &str) -> Option<usize> {
+    let tag = leading(&text[1..], is_word);
+    let inside = text[1 + tag..].strip_prefix('$')?;
+    let quote = &text[..text.len() - inside.len()];
+    let end = inside.find(quote).map_or(text.len(), |end| 2 * quote.len() + end);
+    Some(end)
+}
+
+/// The length of the number at the start of `text`: `42`, `1_000`, `3.5`, `1.5e-7`, `0xFF`. What follows it stays, as in
+/// MySQL's names that start with digits.
+fn number_length(text: &str) -> usize {
+    if let Some(digits) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"))
+        && digits.starts_with(|digit: char| digit.is_ascii_hexdigit())
+    {
+        return 2 + leading(digits, |char| char.is_ascii_hexdigit() || char == '_');
+    }
+    let digits = leading(text, |char| char.is_ascii_digit() || matches!(char, '.' | '_'));
+    let mantissa = text[..digits].trim_end_matches('_').len();
+    let exponent = text[mantissa..].strip_prefix(['e', 'E']).map_or(0, |exponent| {
+        let sign = usize::from(exponent.starts_with(['+', '-']));
+        match leading(&exponent[sign..], |char| char.is_ascii_digit()) {
+            0 => 0,
+            digits => 1 + sign + digits,
+        }
+    });
+    mantissa + exponent
+}
+
+/// The length of the comment at the start of `text`, if one starts there: `-- …`, `/* … */`, and MySQL's `# …`.
+fn comment_length(text: &str, driver: Driver) -> Option<usize> {
+    let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
+    if text.starts_with("/*") {
+        return Some(block_comment_length(text, driver == Driver::Postgres));
+    }
+    let to_end_of_line = match text.strip_prefix("--") {
+        // `5--3` subtracts in MySQL: a comment has whitespace after its dashes there.
+        Some(after) => !mysql || after.is_empty() || after.starts_with(char::is_whitespace),
+        None => mysql && text.starts_with('#'),
+    };
+    to_end_of_line.then(|| text.find('\n').unwrap_or(text.len()))
+}
+
+/// The length of the comment `/* … */` at the start of `text`, which holds others where comments nest.
+fn block_comment_length(text: &str, nests: bool) -> usize {
+    let mut at = 2;
+    let mut open = 1;
+    while let Some(sign) = text[at..].find(['*', '/']) {
+        at += sign;
+        if text[at..].starts_with("*/") {
+            at += 2;
+            open -= 1;
+            if open == 0 {
+                return at;
+            }
+        } else if nests && text[at..].starts_with("/*") {
+            at += 2;
+            open += 1;
+        } else {
+            at += 1;
+        }
+    }
+    text.len()
+}
+
+/// The length of the start of `text` whose characters all are `wanted`.
+fn leading(text: &str, wanted: impl Fn(char) -> bool) -> usize {
+    text.find(|char| !wanted(char)).unwrap_or(text.len())
 }
 
 /// Where code ran, as `path:line`: the application's own files as the compiler names them (`src/…`), a downloaded
@@ -490,19 +615,146 @@ mod tests {
 
     #[test]
     fn a_query_keeps_its_shape_and_loses_its_literals() {
-        assert_eq!(
-            sql("select *  from users\n where id = $1 and status = 'it''s' and age > 18 and t1.c2 = 3.5"),
-            "select * from users where id = ? and status = ? and age > ? and t1.c2 = ?"
+        for driver in [Driver::Postgres, Driver::MySql, Driver::MariaDb, Driver::Sqlite] {
+            for (query, shape) in [
+                (
+                    "select *  from users\n where id = $1 and status = 'it''s' and age > 18 and t1.c2 = 3.5",
+                    "select * from users where id = ? and status = ? and age > ? and t1.c2 = ?",
+                ),
+                (
+                    "select * from t where id in ($1, $2, $3)",
+                    "select * from t where id in (?…)",
+                ),
+                ("insert into t (a, b) values (?, ?)", "insert into t (a, b) values (?…)"),
+                ("select count(?) from t", "select count(?…) from t"),
+                ("select 'Müller', x'ff', 5 - 3", "select ?, x?, ? - ?"),
+                ("select 0xC0FFEE, 1.5e10, 2E-7, .5", "select ?, ?, ?, .?"),
+                ("select * from 2024_orders", "select * from ?_orders"),
+                ("select 'never closed, 1", "select ?"),
+            ] {
+                assert_eq!(sql(query, driver), shape, "{driver:?}: {query}");
+            }
+        }
+    }
+
+    /// The names a query is recognized by: a quote or a comment sign in one starts nothing.
+    #[test]
+    fn a_query_keeps_its_quoted_names() {
+        use Driver::{MariaDb, MySql, Postgres, Sqlite};
+
+        for (drivers, query, shape) in [
+            (
+                &[Postgres, Sqlite][..],
+                r#"select "o"."total 2024" from "it's -- 1" as "o" where "o"."a""b" = 'secret'"#,
+                r#"select "o"."total 2024" from "it's -- 1" as "o" where "o"."a""b" = ?"#,
+            ),
+            (
+                &[MySql, MariaDb, Sqlite],
+                "select `o`.`total 2024` from `it's # 1` as `o` where `o`.`a``b` = 'secret'",
+                "select `o`.`total 2024` from `it's # 1` as `o` where `o`.`a``b` = ?",
+            ),
+            (
+                &[Postgres],
+                "select a$b$c, a$$b$c, data #>> $1, tags @> '{secret}'::text[] from t",
+                "select a$b$c, a$$b$c, data #>> ?, tags @> ?::text[] from t",
+            ),
+        ] {
+            for driver in drivers {
+                assert_eq!(sql(query, *driver), shape, "{driver:?}: {query}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_query_loses_the_literals_only_its_database_knows() {
+        use Driver::{MariaDb, MySql, Postgres, Sqlite};
+
+        for (drivers, query, shape) in [
+            // A backslash escapes the quote after it, and double quotes hold text.
+            (
+                &[MySql, MariaDb][..],
+                r"select * from t where a = 'it\'s secret' and b = 'c:\\' and c = 'secret'",
+                "select * from t where a = ? and b = ? and c = ?",
+            ),
+            (
+                &[MySql, MariaDb],
+                r#"select * from t where a = "it's secret" and b = "a \"secret\"" and c = "a ""secret""""#,
+                "select * from t where a = ? and b = ? and c = ?",
+            ),
+            // Only in an `E` string does one there; in every other string it is a character.
+            (
+                &[Postgres],
+                r"select E'it\'s secret', e'\\', 'secret'",
+                "select E?, e?, ?",
+            ),
+            (&[Postgres, Sqlite], r"select 'c:\', 'secret'", "select ?, ?"),
+            (&[Postgres], r"select type'c:\', 'secret'", "select type?, ?"),
+            (
+                &[Postgres],
+                "select $$it's secret$$, $a1$a $$ secret $b$ $a1$, $é$secret$é$, 'secret'",
+                "select ?, ?, ?, ?",
+            ),
+            (&[Postgres], "select $$secret", "select ?"),
+        ] {
+            for driver in drivers {
+                assert_eq!(sql(query, *driver), shape, "{driver:?}: {query}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_query_loses_its_comments() {
+        use Driver::{MariaDb, MySql, Postgres, Sqlite};
+
+        for (drivers, query, shape) in [
+            (
+                &[Postgres, MySql, MariaDb, Sqlite][..],
+                "select a -- don't tell anna\nfrom t /* user's 42 */ where b = 'secret' -- anna",
+                "select a from t where b = ?",
+            ),
+            (
+                &[Postgres, MySql, MariaDb, Sqlite],
+                "select/* anna */a from t /* anna",
+                "select a from t",
+            ),
+            (
+                &[MySql, MariaDb],
+                "select a # don't\nfrom t where b = 'secret'",
+                "select a from t where b = ?",
+            ),
+            // Two minus signs, as no space follows them.
+            (
+                &[MySql, MariaDb],
+                "select a--1 from t where b = 'secret'",
+                "select a--? from t where b = ?",
+            ),
+            // PostgreSQL's comments nest, the others' end at the first `*/`.
+            (
+                &[Postgres],
+                "select a /* x /* y */ don't */ from t where b = 'secret'",
+                "select a from t where b = ?",
+            ),
+            (
+                &[MySql, MariaDb, Sqlite],
+                "select a /* x /* y */ from t where b = 'secret'",
+                "select a from t where b = ?",
+            ),
+        ] {
+            for driver in drivers {
+                assert_eq!(sql(query, *driver), shape, "{driver:?}: {query}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_query_is_cut_after_its_literals_are_gone() {
+        let long = sql(
+            &format!("select '{}', {}", "secret".repeat(500), "a, ".repeat(500)),
+            Driver::MySql,
         );
-        assert_eq!(
-            sql("select * from t where id in ($1, $2, $3)"),
-            "select * from t where id in (?…)"
-        );
-        assert_eq!(
-            sql("insert into t (a, b) values (?, ?)"),
-            "insert into t (a, b) values (?…)"
-        );
-        assert_eq!(sql("select count(?) from t"), "select count(?…) from t");
+
+        assert!(long.starts_with("select ?, a, a, "));
+        assert_eq!(long.chars().count(), SQL_LENGTH + 1);
     }
 
     #[test]

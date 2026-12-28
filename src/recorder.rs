@@ -171,7 +171,7 @@ impl Recorder {
         if !self.is_on() || *query.elapsed < self.settings.slow_query {
             return;
         }
-        let sql = masking::sql(&query.sql);
+        let sql = masking::sql(&query.sql, query.driver);
         if self.settings.ignores_query(&sql) {
             return;
         }

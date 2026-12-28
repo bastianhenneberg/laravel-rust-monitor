@@ -462,6 +462,10 @@ After `cargo update`, run `laravel monitor:ui` with `ui`, so the pages in `resou
   two.
 - **Bounded memory.** Past 500 routes or jobs in ten minutes, the rest count under `(others)`; past 500 slow queries or
   200 new error groups in one write, the rest are logged as a warning.
+- **Queries are read by their database's default rules.** Text written into a query becomes `?` and comments go, but two
+  spellings can't be told apart from the query alone: on SQLite, text in double quotes is kept, as it reads as a name;
+  on MySQL and MariaDB with the SQL mode `NO_BACKSLASH_ESCAPES`, a text that ends with a backslash shifts where the next
+  ones begin, so words of them can stay. Bound values are never in the query.
 - **Whole hours further back.** Beyond the last two hours, a report's period starts at a whole hour, as the hours are
   compacted.
 - **The switch holds `true` or `false`.** The framework counts any other value stored for `monitor` in the `features`
