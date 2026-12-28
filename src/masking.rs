@@ -113,7 +113,7 @@ fn sql_part(first: char, rest: &str, before: &str, driver: Driver) -> (SqlPart, 
             (SqlPart::Value, length)
         }
         digit if digit.is_ascii_digit() && !after_word => (SqlPart::Value, number_length(rest)),
-        space if space.is_whitespace() => (SqlPart::Space, space.len_utf8()),
+        space if is_space(space) => (SqlPart::Space, 1),
         _ => match comment_length(rest, driver) {
             Some(length) => (SqlPart::Space, length),
             None => (SqlPart::Shape, first.len_utf8()),
@@ -161,7 +161,7 @@ fn escape_string_length(text: &str) -> usize {
 fn continuation_gap(text: &str) -> Option<usize> {
     let mut gap = 0;
     loop {
-        gap += leading(&text[gap..], |char| char.is_ascii_whitespace());
+        gap += leading(&text[gap..], is_space);
         if !text[gap..].starts_with("--") {
             break;
         }
@@ -208,10 +208,12 @@ fn comment_length(text: &str, driver: Driver) -> Option<usize> {
     let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
     if text.starts_with("/*") {
         let length = block_comment_length(text, driver == Driver::Postgres);
-        // MySQL runs what `/*! … */` holds, or skips it, by its version. Then a quote inside opens a text or
+        // MySQL runs what `/*! … */` holds, or skips it, by its version. Then a quote or a comment inside opens or
         // doesn't, and so nothing after it can be told apart.
         let runs = mysql && (text.starts_with("/*!") || text.starts_with("/*M!"));
-        let is_unclear = runs && text[..length].contains(['\'', '"', '`']);
+        let inside = &text[2..length];
+        let is_unclear =
+            runs && (inside.contains(['\'', '"', '`', '#']) || inside.contains("--") || inside.contains("/*"));
         return Some(if is_unclear { text.len() } else { length });
     }
     let to_end_of_line = match text.strip_prefix("--") {
@@ -509,6 +511,11 @@ fn from_last_src(path: &str) -> String {
     }
 }
 
+/// Whether `char` is whitespace to a database. Beyond ASCII none is: a no-break space is part of a name.
+fn is_space(char: char) -> bool {
+    char.is_ascii_whitespace() || char == '\u{b}'
+}
+
 /// Whether `char` can stand in a name without quotes: the databases take every character beyond ASCII.
 fn is_word(char: char) -> bool {
     char.is_ascii_alphanumeric() || char == '_' || !char.is_ascii()
@@ -751,7 +758,14 @@ mod tests {
                 "select E'it' -- it's\n '\\'s secret'\r'\\'secret', 'secret'",
                 "select E?, ?",
             ),
+            (&[Postgres], "select E'it'\u{b}\n'\\'s secret'", "select E?"),
             (&[Postgres], "select E'a\\\\' 'secret'", "select E? ?"),
+            // A no-break space belongs to the name, and so does the `$$` after it.
+            (
+                &[Postgres],
+                "select 1 as a\u{a0}$$, 'it$$ secret'",
+                "select ? as a\u{a0}$$, ?",
+            ),
         ] {
             for driver in drivers {
                 assert_eq!(sql(query, *driver), shape, "{driver:?}: {query}");
@@ -801,6 +815,22 @@ mod tests {
                 "select a /*M!100000 , '*/ secret' */ from t",
                 "select a",
             ),
+            (
+                &[MySql, MariaDb],
+                "select a /*!50000 # */ it's\n , 'secret' */ from t",
+                "select a",
+            ),
+            (
+                &[MySql, MariaDb],
+                "select a /*!50000 -- */ it's\n , 'secret' */ from t",
+                "select a",
+            ),
+            (
+                &[MySql, MariaDb],
+                "select a /*!99999 /* b */ # */, 'it\n secret' from t",
+                "select a",
+            ),
+            (&[MySql, MariaDb], "select a /*!50000 , b */ from t", "select a from t"),
             // Two minus signs, as no space follows them.
             (
                 &[MySql, MariaDb],
