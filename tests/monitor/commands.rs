@@ -33,6 +33,22 @@ async fn the_monitor_is_switched_off_on_the_console(app: Application) -> laravel
     Ok(())
 }
 
+/// The guide says so, and how to purge without it.
+#[laravel::test(app = common::create)]
+async fn purging_every_flag_switches_the_monitor_off(app: Application) -> laravel::Result<()> {
+    let is_active = async || app.scope(laravel_rust_monitor::is_active).await;
+    app.command("monitor:enable").await.assert_successful();
+
+    app.command("feature:purge --except-defined").await.assert_successful();
+    app.command("feature:purge --except monitor").await.assert_successful();
+    assert!(is_active().await?);
+
+    app.command("feature:purge").await.assert_successful();
+    assert!(!is_active().await?);
+
+    Ok(())
+}
+
 #[laravel::test(app = common::create)]
 async fn open_groups_are_listed_and_resolved_on_the_console(app: Application) -> laravel::Result<()> {
     let id = issue("/orders/{order}", 1).await?;

@@ -171,6 +171,11 @@ switch on an administrator's page. The calling process follows at once, every ot
 its next write, within seconds. Off, the monitor is gone: its pages answer `404`, `menu()` lists nothing and its tools
 are missing. What was recorded stays, and is there again once it is on.
 
+`laravel feature:purge` without names deletes the stored value of every flag, this one's too. A monitor that was on is
+then off, its default, and nothing reports it: errors and slow pages just stop being counted. To clean up in a
+deployment, run `laravel feature:purge --except-defined`, which deletes only the flags the application no longer
+defines, or keep this one with `--except monitor`.
+
 `laravel_rust_monitor::menu::<User>().await?` lists the monitor's page for your menu, with its label key, link and flag;
 show it to whom `may_monitor` says yes.
 
