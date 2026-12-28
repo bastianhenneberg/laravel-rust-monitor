@@ -92,14 +92,15 @@ fn sql_part(first: char, rest: &str, before: &str, driver: Driver) -> (SqlPart, 
     let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
     let after_word = before.ends_with(is_word);
     match first {
-        '\'' => {
-            let escapes = mysql || driver == Driver::Postgres && ends_with_escape_prefix(before);
-            (SqlPart::Value, quoted_length(rest, b'\'', escapes))
+        '\'' if driver == Driver::Postgres && ends_with_escape_prefix(before) => {
+            (SqlPart::Value, escape_string_length(rest))
         }
+        '\'' => (SqlPart::Value, quoted_length(rest, b'\'', mysql)),
         // Text in MySQL, a name everywhere else.
         '"' if mysql => (SqlPart::Value, quoted_length(rest, b'"', true)),
         '"' => (SqlPart::Shape, quoted_length(rest, b'"', false)),
         '`' if driver != Driver::Postgres => (SqlPart::Shape, quoted_length(rest, b'`', false)),
+        '[' if driver == Driver::Sqlite => (SqlPart::Shape, rest.find(']').map_or(rest.len(), |end| end + 1)),
         '$' if rest[1..].starts_with(|next: char| next.is_ascii_digit()) => {
             (SqlPart::Value, 1 + leading(&rest[1..], |char| char.is_ascii_digit()))
         }
@@ -145,6 +146,30 @@ fn quoted_length(text: &str, quote: u8, escapes: bool) -> usize {
     text.len()
 }
 
+/// The length of the PostgreSQL string `E'…'` whose first quote starts `text`. Like every string there it goes on in
+/// the next quotes when a line break lies between, and a backslash still escapes in them.
+fn escape_string_length(text: &str) -> usize {
+    let mut length = quoted_length(text, b'\'', true);
+    while let Some(gap) = continuation_gap(&text[length..]) {
+        length += gap + quoted_length(&text[length + gap..], b'\'', true);
+    }
+    length
+}
+
+/// The length of the whitespace and `-- …` comments at the start of `text`, if they hold a line break and a quote
+/// follows them.
+fn continuation_gap(text: &str) -> Option<usize> {
+    let mut gap = 0;
+    loop {
+        gap += leading(&text[gap..], |char| char.is_ascii_whitespace());
+        if !text[gap..].starts_with("--") {
+            break;
+        }
+        gap += line_length(&text[gap..], Driver::Postgres);
+    }
+    (text[gap..].starts_with('\'') && text[..gap].contains(['\n', '\r'])).then_some(gap)
+}
+
 /// The length of the PostgreSQL string `$$…$$` or `$tag$…$tag$` at the start of `text`, if one starts there.
 fn dollar_quoted_length(text: &str) -> Option<usize> {
     let tag = leading(&text[1..], is_word);
@@ -154,13 +179,17 @@ fn dollar_quoted_length(text: &str) -> Option<usize> {
     Some(end)
 }
 
-/// The length of the number at the start of `text`: `42`, `1_000`, `3.5`, `1.5e-7`, `0xFF`. What follows it stays, as in
-/// MySQL's names that start with digits.
+/// The length of the number at the start of `text`: `42`, `1_000`, `3.5`, `1.5e-7`, `0xFF`, `0o17`, `0b101`. What
+/// follows it stays, as in MySQL's names that start with digits.
 fn number_length(text: &str) -> usize {
-    if let Some(digits) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"))
-        && digits.starts_with(|digit: char| digit.is_ascii_hexdigit())
-    {
-        return 2 + leading(digits, |char| char.is_ascii_hexdigit() || char == '_');
+    let radix = match text.as_bytes() {
+        [b'0', b'x' | b'X', ..] => 16,
+        [b'0', b'o' | b'O', ..] => 8,
+        [b'0', b'b' | b'B', ..] => 2,
+        _ => 10,
+    };
+    if radix != 10 && text[2..].starts_with(|digit: char| digit.is_digit(radix)) {
+        return 2 + leading(&text[2..], |char| char.is_digit(radix) || char == '_');
     }
     let digits = leading(text, |char| char.is_ascii_digit() || matches!(char, '.' | '_'));
     let mantissa = text[..digits].trim_end_matches('_').len();
@@ -178,14 +207,27 @@ fn number_length(text: &str) -> usize {
 fn comment_length(text: &str, driver: Driver) -> Option<usize> {
     let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
     if text.starts_with("/*") {
-        return Some(block_comment_length(text, driver == Driver::Postgres));
+        let length = block_comment_length(text, driver == Driver::Postgres);
+        // MySQL runs what `/*! … */` holds, or skips it, by its version. Then a quote inside opens a text or
+        // doesn't, and so nothing after it can be told apart.
+        let runs = mysql && (text.starts_with("/*!") || text.starts_with("/*M!"));
+        let is_unclear = runs && text[..length].contains(['\'', '"', '`']);
+        return Some(if is_unclear { text.len() } else { length });
     }
     let to_end_of_line = match text.strip_prefix("--") {
-        // `5--3` subtracts in MySQL: a comment has whitespace after its dashes there.
-        Some(after) => !mysql || after.is_empty() || after.starts_with(char::is_whitespace),
+        // `5--3` subtracts in MySQL: a comment has whitespace or a control character after its dashes there.
+        Some(after) => {
+            !mysql || after.is_empty() || after.starts_with(|char: char| char == ' ' || char.is_ascii_control())
+        }
         None => mysql && text.starts_with('#'),
     };
-    to_end_of_line.then(|| text.find('\n').unwrap_or(text.len()))
+    to_end_of_line.then(|| line_length(text, driver))
+}
+
+/// The length of `text` up to its first line break, which a lone `\r` is in PostgreSQL only.
+fn line_length(text: &str, driver: Driver) -> usize {
+    text.find(|char| char == '\n' || char == '\r' && driver == Driver::Postgres)
+        .unwrap_or(text.len())
 }
 
 /// The length of the comment `/* … */` at the start of `text`, which holds others where comments nest.
@@ -467,8 +509,9 @@ fn from_last_src(path: &str) -> String {
     }
 }
 
+/// Whether `char` can stand in a name without quotes: the databases take every character beyond ASCII.
 fn is_word(char: char) -> bool {
-    char.is_alphanumeric() || char == '_'
+    char.is_ascii_alphanumeric() || char == '_' || !char.is_ascii()
 }
 
 /// `text` cut to `length` characters with `…` after them, borrowed when it is short enough.
@@ -629,6 +672,7 @@ mod tests {
                 ("select count(?) from t", "select count(?…) from t"),
                 ("select 'Müller', x'ff', 5 - 3", "select ?, x?, ? - ?"),
                 ("select 0xC0FFEE, 1.5e10, 2E-7, .5", "select ?, ?, ?, .?"),
+                ("select 0b101, 0o17, 0b_x", "select ?, ?, ?b_x"),
                 ("select * from 2024_orders", "select * from ?_orders"),
                 ("select 'never closed, 1", "select ?"),
             ] {
@@ -652,6 +696,11 @@ mod tests {
                 &[MySql, MariaDb, Sqlite],
                 "select `o`.`total 2024` from `it's # 1` as `o` where `o`.`a``b` = 'secret'",
                 "select `o`.`total 2024` from `it's # 1` as `o` where `o`.`a``b` = ?",
+            ),
+            (
+                &[Sqlite],
+                "select [it's], [a\"b] from t where c = 'secret'",
+                "select [it's], [a\"b] from t where c = ?",
             ),
             (
                 &[Postgres],
@@ -695,6 +744,14 @@ mod tests {
                 "select ?, ?, ?, ?",
             ),
             (&[Postgres], "select $$secret", "select ?"),
+            (&[Postgres], "select $🦀$it's secret$🦀$, 1", "select ?, ?"),
+            // An `E` string goes on after a line break, and with it its backslashes.
+            (
+                &[Postgres],
+                "select E'it' -- it's\n '\\'s secret'\r'\\'secret', 'secret'",
+                "select E?, ?",
+            ),
+            (&[Postgres], "select E'a\\\\' 'secret'", "select E? ?"),
         ] {
             for driver in drivers {
                 assert_eq!(sql(query, *driver), shape, "{driver:?}: {query}");
@@ -721,6 +778,28 @@ mod tests {
                 &[MySql, MariaDb],
                 "select a # don't\nfrom t where b = 'secret'",
                 "select a from t where b = ?",
+            ),
+            (
+                &[Postgres],
+                "select a -- anna\r, 'x\n secret' from t",
+                "select a , ? from t",
+            ),
+            (&[MySql, MariaDb], "select a --\u{1} don't\n, 'secret'", "select a , ?"),
+            // What the server runs or skips by its version: a quote in it may open a text.
+            (
+                &[MySql, MariaDb],
+                "select /*!50000 a, */ 'secret' from t",
+                "select ? from t",
+            ),
+            (
+                &[MySql, MariaDb],
+                "select a /*!50000 , '*/ secret' */ from t",
+                "select a",
+            ),
+            (
+                &[MySql, MariaDb],
+                "select a /*M!100000 , '*/ secret' */ from t",
+                "select a",
             ),
             // Two minus signs, as no space follows them.
             (
