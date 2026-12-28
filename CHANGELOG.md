@@ -3,6 +3,36 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.16.1 – 2026-12-28
+
+Text written into a slow query no longer stays in `monitor_queries`, but for three spellings the guide names.
+
+### Upgrading
+
+Raise the version; nothing in your code changes, and there is no migration. What was stored before stays until
+`monitor:prune` deletes it, once it is older than `keep_measurements_for` allows. If your application writes values
+into its queries instead of binding them, empty `monitor_queries` once: it holds nothing but the slow queries.
+
+### Fixed
+
+- A slow query is masked by the rules of the database it ran on. Before, parts of a text written into the query could
+  be stored and shown: with `\'` or in double quotes on MySQL and MariaDB, in `$$…$$` or `E'…\'…'` on PostgreSQL, and
+  on every database after a quote in a comment or in a quoted name. Bound values were never affected.
+- Hexadecimal, octal and binary numbers, exponents and digits after `_` go as well: `0xFF`, `1.5e-7` and `1_000` are
+  each one `?`.
+
+### Changed
+
+- Comments in a query aren't kept any more, and quoted names are kept as they are, with their digits. A query this or
+  the fix changes counts as a new one from now on, beside its old rows.
+- On MySQL and MariaDB a query ends where a `/*! … */` begins that holds a quote or a comment: the server's version
+  decides whether it counts, so what follows can't be read.
+
+### Documentation
+
+- The guide names the three spellings of text that can't be told apart from the query alone.
+- The guide says what `laravel feature:purge` does to the monitor's switch: without names it switches the monitor off.
+
 ## 0.16.0 – 2026-12-27
 
 The package runs on laravel-rust 0.7, with `mcp` on laravel-rust-mcp-access 0.16.
