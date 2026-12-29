@@ -64,7 +64,7 @@ measurements are kept for 14 days, the history of errors for 30.
 | `keep_measurements_for(duration)` | How long the timings and slow queries are kept. |
 | `keep_issue_history_for(duration)` | How long the hourly error counts, and resolved groups that didn't come back, are kept. Open groups stay until someone resolves them. |
 | `without_mail()` | Sends no mail; errors are still recorded and shown. |
-| `keep_error_messages()` | Also keeps the latest message of each error group, with its values masked. Masking replaces what looks like a value (numbers, ids, e-mail addresses, quoted text, long tokens, the value after a secret's name), so a word stays a word: `login failed for password hunter` is kept as it is. Off unless set. |
+| `keep_error_messages()` | Also keeps the latest message of each error group, with its values masked. Masking replaces what looks like a value (numbers, ids, e-mail addresses, quoted text, long tokens, the value after a secret's name), so a word stays a word: `login failed for password hunter` is kept as it is. A failed query's message keeps the database's reason, not the query. Off unless set. |
 | `late_after(duration)` | The grace period of the [signs of life](#signs-of-life): the scheduler, a queue or a task counts as not running once it is this late; 5 minutes unless set. |
 | `watch_queue(queue)` | Also watches that a worker takes the jobs of `queue`; the default queue is always watched. |
 

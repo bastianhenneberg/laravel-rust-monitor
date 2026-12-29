@@ -138,6 +138,21 @@ async fn kept_messages_are_masked_by_the_shape_of_their_values_only(app: Applica
     assert_eq!(issue.message, "login failed for password hunter");
 }
 
+/// The framework writes the whole query into the error of a failed one: this fails when it words that another way.
+#[laravel::test(app = create_keeping_messages)]
+async fn the_kept_message_of_a_failed_query_leaves_the_query_out(app: Application) {
+    crate::activate().await.unwrap();
+
+    app.get("/failed-query").await.assert_server_error();
+
+    let window = recorded(&app).await;
+    let message = &window.issues.values().next().unwrap().message;
+    assert_ne!(message, "");
+    for part in ["Connection", "SQL", "Anna"] {
+        assert!(!message.contains(part), "{message}");
+    }
+}
+
 #[laravel::test(app = create)]
 async fn a_slow_query_keeps_its_shape_and_where_it_was_built(app: Application) {
     crate::activate().await.unwrap();

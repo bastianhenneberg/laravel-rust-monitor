@@ -16,9 +16,10 @@ pub(crate) const MESSAGE_LENGTH: usize = 200;
 /// How many characters of a query are kept.
 pub(crate) const SQL_LENGTH: usize = 1000;
 
-/// A message with every value replaced by `?`, whitespace collapsed, at most [`MESSAGE_LENGTH`] characters.
+/// A message with every value replaced by `?`, whitespace collapsed, at most [`MESSAGE_LENGTH`] characters. The query
+/// the framework adds to a failed query's error goes: only [`sql`] knows what is text in one.
 pub(crate) fn message(text: &str) -> String {
-    let unquoted = without_quoted(text, &['\'', '"', '`']);
+    let unquoted = without_quoted(without_query(text));
     let mut masked = String::with_capacity(unquoted.len());
     let mut next = Next::Word;
     for word in unquoted.split_whitespace() {
@@ -211,13 +212,13 @@ fn number_length(text: &str, driver: Driver) -> usize {
     mantissa + exponent
 }
 
-/// The length of the comment at the start of `text`, if one starts there: `-- …`, `/* … */`, and MySQL's `# …`.
 /// The length of the digits at the start of `text` with what may stand `between` them, without underscores at the end.
 fn digits_length(text: &str, between: impl Fn(char) -> bool) -> usize {
     let digits = leading(text, |char| char.is_ascii_digit() || between(char));
     text[..digits].trim_end_matches('_').len()
 }
 
+/// The length of the comment at the start of `text`, if one starts there: `-- …`, `/* … */`, and MySQL's `# …`.
 fn comment_length(text: &str, driver: Driver) -> Option<usize> {
     let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
     if text.starts_with("/*") {
@@ -456,21 +457,46 @@ fn is_scheme(word: &str) -> bool {
     word.eq_ignore_ascii_case("bearer") || word.eq_ignore_ascii_case("basic")
 }
 
-fn without_quoted(text: &str, quotes: &[char]) -> String {
+/// `text` up to the `(Connection: …, Driver: …, SQL: …)` the framework ends a failed query's error with.
+fn without_query(text: &str) -> &str {
+    text.match_indices(" (Connection: ")
+        .find(|(at, _)| {
+            text[*at..]
+                .split_once(", Driver: ")
+                .is_some_and(|(_, rest)| rest.contains(", SQL: "))
+        })
+        .map_or(text, |(at, _)| &text[..at])
+}
+
+/// `text` with everything in quotes as `?`, a quote that never closes reaching to the end. An apostrophe in a word or
+/// after one, as in `can't`, `O'Brien` and `the customers' orders`, is no quote.
+fn without_quoted(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut open: Option<char> = None;
-    for char in text.chars() {
+    let mut before: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(char) = chars.next() {
+        let after_word = before.is_some_and(is_word);
         match open {
+            Some('\'') if char == '\'' && after_word && chars.peek().copied().is_some_and(is_word) => {}
             Some(quote) if char == quote => open = None,
             Some(_) => {}
-            None if quotes.contains(&char) => {
+            None if matches!(char, '"' | '`') || char == '\'' && (!after_word || ends_with_text_prefix(&result)) => {
                 open = Some(char);
                 result.push('?');
             }
             None => result.push(char),
         }
+        before = Some(char);
     }
     result
+}
+
+/// Whether a quote after `text` opens a literal such as SQL's `E'…'` and `N'…'` or `b'…'`, for all that a letter stands
+/// before it.
+fn ends_with_text_prefix(text: &str) -> bool {
+    text.strip_suffix(|char: char| matches!(char.to_ascii_lowercase(), 'b' | 'e' | 'n' | 'r' | 'u' | 'x'))
+        .is_some_and(|before| !before.ends_with(is_word))
 }
 
 fn collapsed_lists(sql: &str) -> String {
@@ -569,6 +595,33 @@ mod tests {
         assert_eq!(message("bad token ghp_abcdefgh12345678XYZ"), "bad token ?");
         assert_eq!(message("file 2026-12-05.csv is missing"), "file ?-?-?.csv is missing");
         assert_eq!(message("  spaced \n\t out  "), "spaced out");
+    }
+
+    #[test]
+    fn an_apostrophe_in_a_word_quotes_nothing() {
+        for (text, masked) in [
+            ("can't find customer 'Anna Schmidt'", "can't find customer ?"),
+            ("the customers' account 'Anna Schmidt'", "the customers' account ?"),
+            ("no customer 'Anna O'Brien' here", "no customer ? here"),
+            ("no customer 'Anna'; it's 'Bob'", "no customer ?; it's ?"),
+            ("no customer='Anna Schmidt', ('Bob')", "no customer=?, (?)"),
+            ("near E'Anna Schmidt' and b'Bob'", "near E? and b?"),
+            ("the user 'Anna Schmidt", "the user ?"),
+        ] {
+            assert_eq!(message(text), masked, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_failed_querys_message_loses_the_query() {
+        assert_eq!(
+            message(r"no such table: posts (Connection: primary, Driver: MySQL, SQL: select 'it\'s', secret (a) # x)"),
+            "no such table: posts"
+        );
+        assert_eq!(
+            message("lost (Connection: reset), 'Anna' waits"),
+            "lost (Connection: reset), ? waits"
+        );
     }
 
     #[test]
@@ -766,6 +819,13 @@ mod tests {
             ),
             (&[Postgres], "select $$secret", "select ?"),
             (&[Postgres], "select $🦀$it's secret$🦀$, 1", "select ?, ?"),
+            // An underscore may stand between the digits, and right after what starts a number of another base.
+            (
+                &[Postgres],
+                "select 0x_DEADBEEF, 0o_17, 0b_101, 1.5e1_0, 1e5_",
+                "select ?, ?, ?, ?, ?_",
+            ),
+            (&[MySql, MariaDb], "select 0x_ff", "select ?x_ff"),
             // An `E` string goes on after a line break, and with it its backslashes.
             (
                 &[Postgres],
@@ -819,13 +879,6 @@ mod tests {
                 "select /*!50000 a, */ 'secret' from t",
                 "select ? from t",
             ),
-            // An underscore may stand between the digits, and right after what starts a number of another base.
-            (
-                &[Postgres],
-                "select 0x_DEADBEEF, 0o_17, 0b_101, 1.5e1_0, 1e5_",
-                "select ?, ?, ?, ?, ?_",
-            ),
-            (&[MySql, MariaDb], "select 0x_ff", "select ?x_ff"),
             (
                 &[MySql, MariaDb],
                 "select a /*!50000 , '*/ secret' */ from t",

@@ -95,6 +95,10 @@ fn committing(adjust: fn(MonitorServiceProvider<Admin>) -> MonitorServiceProvide
                     db::query!("SELECT 1 WHERE 'secret' = 'secret'").select().await?;
                     Ok("queried")
                 });
+                route.get("/failed-query", async || -> laravel::Result<&'static str> {
+                    db::query!("SELECT 'it''s Anna' FROM no_such_table").select().await?;
+                    Ok("queried")
+                });
                 route.get("/dispatch", async || -> laravel::Result<&'static str> {
                     Import { fails: true }.dispatch().await?;
                     Import { fails: false }.dispatch().await?;
