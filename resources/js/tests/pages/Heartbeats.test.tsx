@@ -63,6 +63,15 @@ describe.each(['de', 'en'])('Heartbeats (%s)', (locale) => {
         );
     }
 
+    // A name that doesn't break pushed the column with the state past the edge of a phone.
+    it('breaks a long name rather than widen the table, and keeps a width for ordinary ones', () => {
+        show([task]);
+
+        const name = screen.getByText('reports:send');
+        expect(name.parentElement?.className).toContain('wrap-anywhere');
+        expect(name.parentElement?.className).toContain('min-w-36');
+    });
+
     it('lists each sign of life with whether it is on time', () => {
         show([scheduler, queue, task]);
 

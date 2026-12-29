@@ -70,12 +70,8 @@ export default function Heartbeats({ heartbeats, tabs }: PageProps<'vendor/monit
                         id: 'name',
                         header: t('monitor.heartbeats.name'),
                         cell: (heartbeat) => (
-                            <div className="grid min-w-0 gap-1">
-                                <span
-                                    className={
-                                        isDefaultQueue(heartbeat) ? 'font-medium' : 'font-mono text-sm break-words'
-                                    }
-                                >
+                            <div className="grid min-w-36 gap-1 wrap-anywhere">
+                                <span className={isDefaultQueue(heartbeat) ? 'font-medium' : 'font-mono text-sm'}>
                                     {name(heartbeat)}
                                 </span>
                                 <span className="text-xs text-muted-foreground">
