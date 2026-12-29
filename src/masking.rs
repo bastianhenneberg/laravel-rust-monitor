@@ -112,7 +112,7 @@ fn sql_part(first: char, rest: &str, before: &str, driver: Driver) -> (SqlPart, 
         {
             (SqlPart::Value, length)
         }
-        digit if digit.is_ascii_digit() && !after_word => (SqlPart::Value, number_length(rest)),
+        digit if digit.is_ascii_digit() && !after_word => (SqlPart::Value, number_length(rest, driver)),
         space if is_space(space) => (SqlPart::Space, 1),
         _ => match comment_length(rest, driver) {
             Some(length) => (SqlPart::Space, length),
@@ -179,23 +179,31 @@ fn dollar_quoted_length(text: &str) -> Option<usize> {
     Some(end)
 }
 
-/// The length of the number at the start of `text`: `42`, `1_000`, `3.5`, `1.5e-7`, `0xFF`, `0o17`, `0b101`. What
-/// follows it stays, as in MySQL's names that start with digits.
-fn number_length(text: &str) -> usize {
+/// The length of the number at the start of `text`: `42`, `1_000`, `3.5`, `1.5e-7`, `0xFF`, `0o17`, `0b101`, and
+/// PostgreSQL's `0x_FF` and `1e1_0`. What follows it stays, as in MySQL's names that start with digits.
+fn number_length(text: &str, driver: Driver) -> usize {
     let radix = match text.as_bytes() {
         [b'0', b'x' | b'X', ..] => 16,
         [b'0', b'o' | b'O', ..] => 8,
         [b'0', b'b' | b'B', ..] => 2,
         _ => 10,
     };
-    if radix != 10 && text[2..].starts_with(|digit: char| digit.is_digit(radix)) {
-        return 2 + leading(&text[2..], |char| char.is_digit(radix) || char == '_');
+    let postgres = driver == Driver::Postgres;
+    if radix != 10 {
+        let digits = &text[2..];
+        let first = if postgres {
+            digits.strip_prefix('_').unwrap_or(digits)
+        } else {
+            digits
+        };
+        if first.starts_with(|digit: char| digit.is_digit(radix)) {
+            return 2 + leading(digits, |char| char.is_digit(radix) || char == '_');
+        }
     }
-    let digits = leading(text, |char| char.is_ascii_digit() || matches!(char, '.' | '_'));
-    let mantissa = text[..digits].trim_end_matches('_').len();
+    let mantissa = digits_length(text, |char| matches!(char, '.' | '_'));
     let exponent = text[mantissa..].strip_prefix(['e', 'E']).map_or(0, |exponent| {
         let sign = usize::from(exponent.starts_with(['+', '-']));
-        match leading(&exponent[sign..], |char| char.is_ascii_digit()) {
+        match digits_length(&exponent[sign..], |char| postgres && char == '_') {
             0 => 0,
             digits => 1 + sign + digits,
         }
@@ -204,6 +212,12 @@ fn number_length(text: &str) -> usize {
 }
 
 /// The length of the comment at the start of `text`, if one starts there: `-- …`, `/* … */`, and MySQL's `# …`.
+/// The length of the digits at the start of `text` with what may stand `between` them, without underscores at the end.
+fn digits_length(text: &str, between: impl Fn(char) -> bool) -> usize {
+    let digits = leading(text, |char| char.is_ascii_digit() || between(char));
+    text[..digits].trim_end_matches('_').len()
+}
+
 fn comment_length(text: &str, driver: Driver) -> Option<usize> {
     let mysql = matches!(driver, Driver::MySql | Driver::MariaDb);
     if text.starts_with("/*") {
@@ -805,6 +819,13 @@ mod tests {
                 "select /*!50000 a, */ 'secret' from t",
                 "select ? from t",
             ),
+            // An underscore may stand between the digits, and right after what starts a number of another base.
+            (
+                &[Postgres],
+                "select 0x_DEADBEEF, 0o_17, 0b_101, 1.5e1_0, 1e5_",
+                "select ?, ?, ?, ?, ?_",
+            ),
+            (&[MySql, MariaDb], "select 0x_ff", "select ?x_ff"),
             (
                 &[MySql, MariaDb],
                 "select a /*!50000 , '*/ secret' */ from t",
