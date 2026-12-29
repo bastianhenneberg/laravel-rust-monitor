@@ -3,6 +3,25 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.16.2 – 2026-12-29
+
+### Upgrading
+
+Raise the version and run `laravel monitor:ui`; nothing in your code changes, and there is no migration. If your
+application keeps error messages with `keep_error_messages()`, messages stored before stay as they are until
+`monitor:prune` deletes them, and an error whose message is kept shorter from now on may be listed once more, beside its
+old group.
+
+### Fixed
+
+- A kept error message loses all of a quoted text that holds an apostrophe. Before, what followed the apostrophe could
+  stay in it.
+- A kept error message of a failed query leaves the query out, and with it the values written into it.
+- A slow query on PostgreSQL loses numbers with an underscore after the prefix or in the exponent, too: `0x_FF` and
+  `1.5e1_0` are each one `?`.
+- The signs of life fit a phone's screen when a scheduled task has a long name: the name breaks. Before, it pushed the
+  column that says whether the task is late past the edge.
+
 ## 0.16.1 – 2026-12-28
 
 Text written into a slow query no longer stays in `monitor_queries`, but for three spellings the guide names.
