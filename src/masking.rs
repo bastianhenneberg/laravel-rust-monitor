@@ -468,28 +468,59 @@ fn without_query(text: &str) -> &str {
         .map_or(text, |(at, _)| &text[..at])
 }
 
-/// `text` with everything in quotes as `?`, a quote that never closes reaching to the end. An apostrophe in a word or
-/// after one, as in `can't`, `O'Brien` and `the customers' orders`, is no quote.
+/// `text` with everything in quotes as `?`, a quote that never closes reaching to the end.
+///
+/// An apostrophe in a word or after one, as in `can't`, `O'Brien` and `the customers' orders`, is no quote, unless the
+/// next quote closes one, as in `column'Anna Schmidt'`: what stands between the two goes then, even where both were
+/// apostrophes.
 fn without_quoted(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
-    let mut open: Option<char> = None;
-    let mut before: Option<char> = None;
-    let mut chars = text.chars().peekable();
-    while let Some(char) = chars.next() {
-        let after_word = before.is_some_and(is_word);
-        match open {
-            Some('\'') if char == '\'' && after_word && chars.peek().copied().is_some_and(is_word) => {}
-            Some(quote) if char == quote => open = None,
-            Some(_) => {}
-            None if matches!(char, '"' | '`') || char == '\'' && (!after_word || ends_with_text_prefix(&result)) => {
-                open = Some(char);
-                result.push('?');
+    let mut from = 0;
+    while let Some((at, quote)) = quotes(text, from).next() {
+        result.push_str(&text[from..at]);
+        from = if opens_quote(text, at) {
+            result.push('?');
+            quotes(text, at + 1)
+                .find(|&(end, char)| char == quote && !is_within_word(text, end))
+                .map_or(text.len(), |(end, _)| end + 1)
+        } else {
+            let next = quotes(text, at + 1).find(|&(next, _)| opens_quote(text, next) || !is_within_word(text, next));
+            match next {
+                Some((end, _)) if !opens_quote(text, end) => {
+                    result.push('?');
+                    end + 1
+                }
+                _ => {
+                    let next = next.map_or(text.len(), |(next, _)| next);
+                    result.push_str(&text[at..next]);
+                    next
+                }
             }
-            None => result.push(char),
-        }
-        before = Some(char);
+        };
     }
+    result.push_str(&text[from..]);
     result
+}
+
+/// The quotes in `text` from `from` on, apostrophes among them, each with where it stands.
+fn quotes(text: &str, from: usize) -> impl Iterator<Item = (usize, char)> {
+    text[from..]
+        .match_indices(['\'', '"', '`'])
+        .filter_map(move |(at, quote)| Some((from + at, quote.chars().next()?)))
+}
+
+/// Whether the quote at `at` can only open one: every quote but an apostrophe after a word.
+fn opens_quote(text: &str, at: usize) -> bool {
+    let before = &text[..at];
+    !text[at..].starts_with('\'') || !before.ends_with(is_word) || ends_with_text_prefix(before)
+}
+
+/// Whether the quote at `at` is an apostrophe with a word's characters on both sides.
+fn is_within_word(text: &str, at: usize) -> bool {
+    text[..at].ends_with(is_word)
+        && text[at..]
+            .strip_prefix('\'')
+            .is_some_and(|after| after.starts_with(is_word))
 }
 
 /// Whether a quote after `text` opens a literal such as SQL's `E'…'` and `N'…'` or `b'…'`, for all that a letter stands
@@ -607,6 +638,27 @@ mod tests {
             ("no customer='Anna Schmidt', ('Bob')", "no customer=?, (?)"),
             ("near E'Anna Schmidt' and b'Bob'", "near E? and b?"),
             ("the user 'Anna Schmidt", "the user ?"),
+            (
+                "the customers' invoice isn't O'Brien's",
+                "the customers' invoice isn't O'Brien's",
+            ),
+        ] {
+            assert_eq!(message(text), masked, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_quote_right_after_a_word_is_masked_when_it_closes() {
+        for (text, masked) in [
+            ("no column'Anna Schmidt'", "no column?"),
+            ("no column'Anna O'Brien' here", "no column? here"),
+            ("no column'.env' or ' Bob'", "no column? or ?"),
+            ("cast date'Anna Schmidt' to 'Bob'", "cast date? to ?"),
+            // Two apostrophes read like a quote: what stands between them goes rather than stay by mistake.
+            ("can't read the customers' orders", "can? orders"),
+            // What opens a quote never closes one: the value after it would stay.
+            ("can't cast E'.env'", "can't cast E?"),
+            (r#"can't read "the users' file""#, "can't read ?"),
         ] {
             assert_eq!(message(text), masked, "{text}");
         }
