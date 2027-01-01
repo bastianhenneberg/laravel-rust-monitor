@@ -24,7 +24,8 @@ the pages and MCP, one switch, the same layout, CI and README as the others.
 - Docs: `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --features laravel-rust/database-postgres
   --locked` (the package picks no database driver; an application does)
 - Package: `cargo package --locked --features laravel-rust/database-postgres`
-- Features: `scripts/check-features.sh` lints the library with every combination of them, as CI's job Features does.
+- Features: `scripts/check-features.sh` lints the library and its tests with every combination of them, as CI's job
+  Features does.
 - Dependencies: `cargo deny check`; `scripts/deny-like-ci.sh` runs it as CI does (needs Docker).
 - CI's Rust: `scripts/rust-like-ci.sh` runs the Rust, Core alone and Features jobs with the Rust CI pins
   (`.github/rust-version`), in Docker, with a PostgreSQL of its own. Run it on a clean checkout: `cargo package`
