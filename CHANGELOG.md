@@ -16,7 +16,9 @@ old group.
 
 - A kept error message loses all of a quoted text that holds an apostrophe. Before, what followed the apostrophe could
   stay in it.
-- A kept error message of a failed query leaves the query out, and with it the values written into it.
+- A kept error message of a failed query leaves the query out, and with it the values written into it. The database's
+  reason stays, and for a syntax error MySQL and MariaDB repeat a piece of the query in it (`near '…'`): a value
+  written into the query there can stay, as before. Bound values are never part of it.
 - A slow query on PostgreSQL loses numbers with an underscore after the prefix or in the exponent, too: `0x_FF` and
   `1.5e1_0` are each one `?`.
 - The signs of life fit a phone's screen when a scheduled task has a long name: the name breaks. Before, it pushed the
