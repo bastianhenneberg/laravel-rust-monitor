@@ -19,7 +19,9 @@ export interface MonitorTableFilter {
     options: { value: string | number; label: string }[];
 }
 
-/** A list as the application draws all of its lists; with `query` and `pages` the server sorts, filters and pages it. */
+/**
+ * A list as the application draws all of its lists; with `query` and `pages` the server sorts, filters and pages it.
+ */
 export interface MonitorTableProps<T> {
     id: string;
     label: string;
