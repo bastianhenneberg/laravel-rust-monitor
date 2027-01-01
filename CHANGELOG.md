@@ -3,6 +3,27 @@
 All notable changes to this crate are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows [Semantic Versioning](https://semver.org).
 
+## 0.16.3 – 2027-01-02
+
+### Upgrading
+
+Raise the version and run `laravel monitor:ui`; nothing in your code changes, and there is no migration. If your
+application keeps error messages with `keep_error_messages()`, messages stored before stay as they are until
+`monitor:prune` deletes them, and an error whose message is kept shorter from now on may be listed once more, beside its
+old group.
+
+### Fixed
+
+- A kept error message loses a quoted text right after a word, too: `column'Anna Schmidt'` is `column?`. Before, the
+  quote was read as an apostrophe and the text stayed. Two apostrophes that look like such a quote now take what stands
+  between them along: `can't read the customers' orders` is `can? orders`.
+- The German signs of life fit a phone's screen while a queue is watched: the status is `Worker antwortet`.
+
+### Documentation
+
+- The guide says what a kept message of a failed query can still hold: for a syntax error MySQL and MariaDB repeat a
+  piece of the query in their reason, and with it a value written into the query there.
+
 ## 0.16.2 – 2026-12-29
 
 ### Upgrading
